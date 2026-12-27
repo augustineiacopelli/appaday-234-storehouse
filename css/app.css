@@ -229,7 +229,10 @@ dialog .dhead h2 { flex: 1; }
 .choice { display: block; width: 100%; text-align: left; background: var(--card); border: 1px solid var(--edge); border-radius: 10px; padding: 14px 16px; margin-top: 10px; color: inherit; text-decoration: none; }
 .choice b { display: block; }
 .choice:hover { background: var(--pick); }
-.choice.main { border: 2px solid var(--bar); }
+.choice.main { background: var(--deep); border-color: var(--deep); color: var(--on-deep); padding: 18px 16px; }
+.choice.main b { font-size: 19px; }
+.choice.main .soft { color: inherit; }
+.choice.main:hover { filter: brightness(1.12); }
 .chart { position: relative; }
 .legend { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 14px; color: var(--soft); margin: 8px 0 2px; }
 .legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }

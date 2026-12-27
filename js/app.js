@@ -1,5 +1,5 @@
 // Start-up, the frame around every screen, and the router.
-import { h, icon, toast, btn, linkBtn, onHomeScreen } from './ui/parts.js';
+import { h, icon, toast, btn, onHomeScreen } from './ui/parts.js';
 import { db, isSample, report, sync, view } from './state.js';
 import { courier } from './ui/courier.js';
 import { home } from './ui/home.js';
@@ -42,7 +42,7 @@ const footer = () => h('p', { class: 'foot' }, 'Storehouse is part of ', h('a', 
 const portfolio = () => h('a', { href: PORTFOLIO, 'aria-label': 'AppADay portfolio', title: 'AppADay portfolio' }, icon('portfolio'));
 
 function banner() {
-  if (isSample()) return h('div', { class: 'note' }, h('span', null, 'A sample household. Nothing here is real, and changes are not kept.'), linkBtn('Start my own', () => { endTour(); db.leaveSample(); location.hash = status === 'locked' ? '#/' : '#/start'; }));
+  if (isSample()) return h('div', { class: 'note' }, h('span', null, 'A sample household. Nothing here is real, and changes are not kept.'), btn(status === 'locked' ? 'Open my own' : 'Start my own', () => { endTour(); db.leaveSample(); location.hash = status === 'locked' ? '#/' : '#/start'; }, 'main small'));
   if (db.trouble) return h('div', { class: 'note bad', role: 'alert' }, 'This device could not save your last change. Free some space, save a backup under Settings, then reload.');
   if (sync.state === 'toonew') return h('div', { class: 'note' }, 'This household was saved by a newer Storehouse. ', btn('Refresh', () => location.reload(), 'small'));
   return null;
