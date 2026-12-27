@@ -10,7 +10,7 @@ import { catName } from '../core/household.js';
 
 const COLUMNS = { date: 'Date', desc: 'Description', amount: 'Amount', debit: 'Money out', credit: 'Money in', bal: 'Running balance', check: 'Check number', cat: 'Category', note: 'Note', status: 'Posted or pending', made: 'Date made (when it differs)' };
 
-function open(src, name, acct) {
+export function open(src, name, acct) {
   const read = readBankText(src), H = db.h;
   if (read.kind === 'empty' || read.statements && !read.statements.length) { toast('Nothing in there looked like transactions.'); return; }
   const parts = read.kind === 'table' ? [{ signature: read.table.signature, table: read.table }] : read.statements;
@@ -22,13 +22,21 @@ function open(src, name, acct) {
   view.redraw();
 }
 
+// A file dropped anywhere on the page, which is how a laptop's Downloads folder is quickest.
+export async function dropped(files) {
+  if (files.length > 1) { toast('One file at a time, please.'); return; }
+  const f = files[0];
+  if (/\.(xlsx?|numbers|ods|pdf|json)$/i.test(f.name)) { toast(/\.xls/i.test(f.name) ? 'That is a spreadsheet. Use Move in or Compare, under More.' : 'Drop a CSV, OFX, QFX or QIF file from your bank.'); return; }
+  if (!db.h.accts.length) { toast('Add an account first.'); return; }
+  const src = await f.text(); if (location.hash.split('?')[0] !== '#/import') location.hash = '#/import'; open(src, f.name);
+}
 export function importer(args) {
   const H = db.h, s = view.imp;
   if (!H.accts.length) return h('div', null, crumbs('Activity', '#/activity'), head('Import'), panel('Add an account first', 'Storehouse needs to know which account a file belongs to.', h('div', { class: 'btns' }, go('Add an account', '#/accounts', 'main'))));
   if (s) return review(s);
   const text = h('textarea', { 'aria-label': 'Pasted transactions', placeholder: 'Paste rows copied from your bank\'s website', rows: 6 }), last = H.txns.filter(t => t.batch).sort((a, b) => (a.batch < b.batch ? 1 : -1))[0], batch = last && H.txns.filter(t => t.batch === last.batch);
   return h('div', null, crumbs('Activity', '#/activity'), head('Import'),
-    panel('Choose a file from your bank', 'CSV, OFX, QFX or QIF. Look for "download transactions" or "export" on your bank\'s website. The file is read on this device.', h('div', { class: 'btns' }, btn('Choose a file', () => pickFile('.csv,.tsv,.txt,.ofx,.qfx,.qif,text/csv,text/plain', async f => open(await f.text(), f.name, args.acct)), 'main'))),
+    panel('Choose a file from your bank', 'CSV, OFX, QFX or QIF. Look for "download transactions" or "export" on your bank\'s website. The file is read on this device.', h('p', { class: 'wide-only soft' }, 'You can also drop the file anywhere on this page.'), h('div', { class: 'btns' }, btn('Choose a file', () => pickFile('.csv,.tsv,.txt,.ofx,.qfx,.qif,text/csv,text/plain', async f => open(await f.text(), f.name, args.acct)), 'main'))),
     panel('Or paste', 'A copied table works, and so does a list with a description, a date and an amount on separate lines.', text, h('div', { class: 'btns' }, btn('Read it', () => { if (text.value.trim()) open(text.value, 'pasted rows', args.acct); else toast('Paste something first.'); }))),
     batch && panel('Last import', `${batch.length} transactions into ${H.acct[last.acct] ? H.acct[last.acct].name : 'an account'} on ${fullDate(last.batch.slice(0, 10))}.`, h('div', { class: 'btns' }, btn('Undo this import', () => ask('Undo the whole import?', `${batch.length} transactions leave the ledger, and so does any change made to them since. You can import the file again.`, 'Undo import', async () => { await db.save([...batch.map(t => ({ id: t.id, set: { del: true, k: 'undone|' + t.id } })), ...H.bals.filter(b => b.batch === last.batch).map(b => ({ id: b.id, set: { del: true } }))], 'Import undone'); toast('Import undone'); }, true)))),
     H.fmts.length > 0 && panel('Remembered layouts', 'Storehouse knows these files on sight.', rows(H.fmts.map(f => h('li', { class: 'row' }, h('span', { class: 'l' }, f.name, h('span', { class: 'soft' }, H.acct[f.acct] ? H.acct[f.acct].name : '')), linkBtn('Forget', () => db.save([{ id: f.id, set: { del: true } }], 'Layout forgotten')))))));

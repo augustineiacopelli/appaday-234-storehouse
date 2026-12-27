@@ -4,10 +4,11 @@ import { db, isSample, report, sync, view } from './state.js';
 import { courier } from './ui/courier.js';
 import { home } from './ui/home.js';
 import { activity } from './ui/activity.js';
-import { importer } from './ui/import.js';
+import { dropped, importer } from './ui/import.js';
 import { budget, plan } from './ui/budget.js';
 import { account, accounts, quickEntry } from './ui/accounts.js';
 import { more, notes, payroll, reports, review, statement } from './ui/more.js';
+import { editTxn } from './ui/txn.js';
 import { flags, rules } from './ui/rules.js';
 import { bills, debt, goals } from './ui/ahead.js';
 import { backup, categories, people, settings } from './ui/settings.js';
@@ -25,6 +26,8 @@ const ROUTES = {
   settings: [settings, '', true], people: [people, ''], categories: [categories, ''], sharing: [sharing, '', true], email: [morning, '', true], backup: [backup, ''], setup: [setup, ''], movein: [movein, 'more', true], compare: [compare, 'more', true]
 };
 const TABS = [['home', 'Home'], ['activity', 'Activity'], ['budget', 'Budget'], ['accounts', 'Accounts'], ['more', 'More']];
+// Shown beside the tabs when there is room, because the daily work happens at a computer.
+const TASKS = [['import', 'Import a file'], ['balances', 'Enter balances'], ['review', 'Review'], ['bills', 'Bills ahead'], ['reports', 'Reports']];
 const root = document.getElementById('app');
 let status = 'new', shown = '', stale = false;
 
@@ -42,9 +45,10 @@ function banner() {
   return null;
 }
 function frame(body, tab) {
-  const count = report().review.length;
+  const count = report().review.length, at = where().name, badge = h('span', { class: 'count' }, String(count), h('span', { class: 'sr' }, ' to review'));
   return [h('header', { class: 'top' }, h('div', null, portfolio(), h('div', { class: 'name' }, h('strong', null, db.h.set.household), h('span', { class: 'state', id: 'state' }, isSample() ? 'Sample' : sync.text)), !isSample() && h('button', { type: 'button', 'aria-label': 'Lock Storehouse', title: 'Lock', onclick: () => location.reload() }, icon('lock')), h('a', { href: '#/settings', 'aria-label': 'Settings', title: 'Settings' }, icon('gear')))),
-    banner(), h('nav', { class: 'nav', 'aria-label': 'Main' }, TABS.map(([k, name]) => h('a', { href: '#/' + k, 'aria-current': k === tab ? 'page' : null }, icon(k), name, k === 'more' && count > 0 && h('span', { class: 'count' }, String(count), h('span', { class: 'sr' }, ' to review'))))),
+    banner(), h('nav', { class: 'nav', 'aria-label': 'Main' }, TABS.map(([k, name]) => h('a', { href: '#/' + k, 'aria-current': k === tab ? (TASKS.some(t => t[0] === at) ? 'true' : 'page') : null }, icon(k), name, k === 'more' && count > 0 && badge.cloneNode(true))),
+      h('b', { class: 'task' }, 'Daily'), TASKS.map(([k, name]) => h('a', { class: 'task', href: '#/' + k, 'aria-current': k === at ? 'page' : null }, name, k === 'review' && count > 0 && badge)), h('p', { class: 'task keys' }, h('kbd', null, '/'), ' to search', h('br'), h('kbd', null, 'N'), ' to add one')),
     h('div', { class: 'shell' }, h('main', { tabindex: '-1' }, body), footer())];
 }
 
@@ -89,6 +93,17 @@ window.addEventListener('hashchange', () => { document.querySelectorAll('dialog[
 window.addEventListener('online', () => sync.run());
 window.addEventListener('focus', () => { if (db.mode === 'own') sync.run(); });
 window.addEventListener('unhandledrejection', e => { console.error(e.reason); toast('Something went wrong. Your last change may not be saved.'); });
+
+// ---------- at a computer ----------
+document.addEventListener('keydown', e => {
+  if (db.mode === 'none' || e.ctrlKey || e.metaKey || e.altKey || document.querySelector('dialog[open], .tour') || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+  if (e.key === '/') { e.preventDefault(); if (where().name !== 'activity') { location.hash = '#/activity'; } setTimeout(() => { const s = root.querySelector('main input[type=search]'); if (s) { s.focus(); s.select(); } }, 60); }
+  else if (e.key.toLowerCase() === 'n') { e.preventDefault(); editTxn(null); }
+});
+const carriesFile = e => db.mode !== 'none' && e.dataTransfer && [...e.dataTransfer.types].includes('Files');
+document.addEventListener('dragover', e => { if (carriesFile(e)) { e.preventDefault(); document.body.classList.add('drop'); } });
+document.addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.classList.remove('drop'); });
+document.addEventListener('drop', e => { document.body.classList.remove('drop'); if (carriesFile(e)) { e.preventDefault(); if (e.dataTransfer.files.length && !document.querySelector('dialog[open]')) dropped([...e.dataTransfer.files]); } });
 
 // ---------- lock after time out of sight ----------
 let hiddenAt = 0;

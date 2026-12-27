@@ -12,10 +12,10 @@ function ticks(lo, hi) {
 const table = (heads, body) => h('details', null, h('summary', null, 'Show the numbers'), h('table', null, h('thead', null, h('tr', null, h('th', null, heads[0]), h('th', { class: 'n' }, heads[1]))), h('tbody', null, body.map(([a, b]) => h('tr', null, h('td', null, a), h('td', { class: 'n' }, usd(b, true)))))));
 
 // points: [{ date, v }]. zero keeps the zero line in view, for balances where running out matters.
-export function lineChart(points, { label, zero, mark } = {}) {
+export function lineChart(points, { label, zero, mark, half } = {}) {
   if (points.length < 2) return h('p', { class: 'soft' }, 'The chart appears once there are a few days to show.');
   // Drawn close to its real width, so the words stay the same size on a phone and a desktop.
-  const W = Math.max(300, Math.min(1000, window.innerWidth - (window.innerWidth < 900 ? 32 : 300))), H = W < 500 ? 190 : 240, L = 52, R = 14, T = 16, B = 26, vs = points.map(p => p.v);
+  const W = Math.max(300, Math.min(1000, (window.innerWidth < 900 ? window.innerWidth - 32 : Math.min(1030, window.innerWidth - 270) / (half ? 2 : 1) - 48))), H = W < 500 ? 190 : 240, L = 52, R = 14, T = 16, B = 26, vs = points.map(p => p.v);
   let lo = Math.min(...vs), hi = Math.max(...vs);
   if (zero) lo = Math.min(0, lo);
   const pad = (hi - lo || Math.abs(hi) || 100) * 0.08; hi += pad; if (!(zero && lo === 0)) lo -= pad;

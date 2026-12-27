@@ -1,6 +1,6 @@
 // Every transaction in every year. Filters live in view.act so they survive moving between screens.
 import { btn, go, h, head, linkBtn, optionList, toast, field } from './parts.js';
-import { catOptions, editTxn, removeTxns, txnRow } from './txn.js';
+import { catOptions, catSelect, editTxn, removeTxns, txnRow } from './txn.js';
 import { db, view } from '../state.js';
 import { usd } from '../core/money.js';
 import { fullDate, weekday } from '../core/dates.js';
@@ -50,7 +50,7 @@ export function activity(args) {
   const drawBulk = () => {
     bulk.hidden = !view.picking; if (!view.picking) return;
     const chosen = found.filter(t => picked.has(t.id)), none = !chosen.length, after = async (changes, say) => { await db.save(changes, say); picked.clear(); toast(say, 'Undo', () => db.undo()); };
-    bulk.replaceChildren(h('b', null, `${chosen.length} selected`), linkBtn(`Select all ${found.length}`, () => { found.forEach(t => picked.add(t.id)); run(shown); }), h('select', { 'aria-label': 'Set the category of the selected transactions', disabled: none, onchange: e => { const cat = e.target.value; if (cat !== 'x') after(chosen.map(t => ({ id: t.id, set: { cat, parts: null } })), `${chosen.length} changed`); } }, optionList([['x', 'Set category...'], ...catOptions('', null)], 'x')),
+    bulk.replaceChildren(h('b', null, `${chosen.length} selected`), linkBtn(`Select all ${found.length}`, () => { found.forEach(t => picked.add(t.id)); run(shown); }), catSelect({ 'aria-label': 'Set the category of the selected transactions', disabled: none }, optionList([['x', 'Set category...'], ...catOptions('', null)], 'x'), cat => { if (cat !== 'x') after(chosen.map(t => ({ id: t.id, set: { cat, parts: null } })), `${chosen.length} changed`); }),
       btn('Reviewed', () => after(chosen.map(t => ({ id: t.id, set: { ok: true } })), `${chosen.length} marked reviewed`), 'small', { disabled: none }), btn('Remove', () => removeTxns(chosen), 'small danger', { disabled: none }), btn('Done', () => { view.picking = false; picked.clear(); view.redraw(); }, 'small'));
   };
   new IntersectionObserver(e => { if (e[0].isIntersecting && shown < found.length) { grow(PAGE); view.actShown = shown; } }, { rootMargin: '800px' }).observe(more);

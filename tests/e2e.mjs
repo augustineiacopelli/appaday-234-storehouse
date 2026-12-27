@@ -142,6 +142,23 @@ await t('the keyboard can open, change and close a form', async () => {
 });
 });
 
+await part('sample', async () => {
+await t('at a laptop: drop a file, sort by typing, jump with keys, one line for each transaction', async () => {
+  const q = await open({ width: 1366, url: '?sample=1' }), drop = (name, body) => q.evaluate(([n, b]) => { const d = new DataTransfer(); d.items.add(new File([b], n)); document.body.dispatchEvent(new DragEvent('drop', { dataTransfer: d, bubbles: true, cancelable: true })); }, [name, body]);
+  for (const name of ['Import a file', 'Enter balances', 'Bills ahead', 'Reports']) { await q.locator('.nav').getByRole('link', { name }).click(); await q.waitForTimeout(80); eq(await q.locator('.nav [aria-current=page]').innerText(), name); }
+  await drop('year.xlsx', 'x'); await q.waitForFunction(() => /That is a spreadsheet/.test(document.body.innerText)); await drop('bank.csv', CSV); await q.waitForSelector('text=Reading bank.csv');
+  await go(q, 'activity'); const before = await state(q), tall = await q.locator('.txn').first().evaluate(e => e.getBoundingClientRect().height); ok(tall < 56, 'row ' + tall);
+  const cats = () => q.evaluate(async () => { const { db } = await import('./js/state.js'); return db.h.txns.slice(-1)[0].cat; }), first = q.locator('.txn select').first(), was = await cats();
+  await first.focus(); await first.evaluate(e => { e.dispatchEvent(new KeyboardEvent('keydown', { key: 'g', bubbles: true })); e.selectedIndex = 3; e.dispatchEvent(new Event('change', { bubbles: true })); }); await q.waitForTimeout(150); eq(await cats(), was); // on the way, not chosen yet
+  const want = await first.evaluate(e => { e.selectedIndex = 5; e.dispatchEvent(new Event('change', { bubbles: true })); return e.value; }); await q.keyboard.press('Tab'); await q.waitForTimeout(200); eq(await cats(), want);
+  await q.locator('h1').click(); await q.keyboard.press('/'); await q.waitForTimeout(150); await q.keyboard.type('n'); eq(await q.locator('main input[type=search]').inputValue(), 'n'); eq(await q.locator('dialog').count(), 0);
+  await go(q, 'home'); await q.keyboard.press('n'); await q.waitForSelector('dialog'); ok((await q.locator('dialog').innerText()).includes('Add a transaction')); eq((await state(q)).txns, before.txns); await q.context().close();
+});
+await t('at a glance on a phone: the month, checking and net worth show without scrolling', async () => {
+  const q = await open({ width: 375, url: '?sample=1' }); const low = await q.evaluate(() => Math.max(...[...document.querySelectorAll('.lead h1, .fig')].map(e => e.getBoundingClientRect().bottom)) - document.querySelector('.nav').getBoundingClientRect().top); ok(low < 0, 'hidden by ' + low); eq(await q.locator('.task:visible').count(), 0); await q.context().close();
+});
+});
+
 await part('speed', async () => {
 await t('50,000 transactions open and search quickly', async () => {
   const q0 = await open({ url: '?sample=1' }), copy = await q0.evaluate(async () => { const { db } = await import('./js/state.js'), { copyOf } = await import('./js/data/worker.js'); return copyOf(db); }); await q0.context().close();

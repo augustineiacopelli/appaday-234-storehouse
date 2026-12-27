@@ -47,6 +47,16 @@ No account is needed for any of this.
 
 To keep it on your phone, open it there and use **Save to phone**.
 
+## On a computer and on a phone
+
+![Activity on a laptop](docs/laptop.png)
+
+A computer suits the daily work. The side menu keeps importing, balances and review one click away, each transaction takes one line, and you can drop a bank file anywhere on the page. Press `/` to search and `N` to add a transaction. In a category list, type the first letters and press Tab.
+
+A phone suits a quick look. Home opens on how the month stands, checking and net worth. Everything else works there too.
+
+To see the same household on both, [share it](#share-with-a-spouse), even if you are the only person using it.
+
 ## Setup steps
 
 These are the same steps the app shows under Settings, Setup steps. Do them in any order, and skip what you do not need.

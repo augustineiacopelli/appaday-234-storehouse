@@ -20,6 +20,17 @@ export function catOptions(cur, blank = 'Needs a category') {
 }
 export const acctOptions = (cur, blank) => (blank ? [['', blank]] : []).concat(db.h.accts.filter(a => !a.closed || a.id === cur).map(a => [a.id, a.name]));
 
+// Typing a letter or an arrow in a closed list picks at once in some browsers, on the way to the one that is wanted.
+// So a choice made with the keyboard waits for Enter, for leaving the list, or for a pause.
+export function catSelect(props, options, onpick) {
+  let keyed = 0, wait = 0, was;
+  const el = h('select', { ...props,
+    onkeydown: e => { if (e.key === 'Enter' && wait) { e.preventDefault(); done(); } else if (e.key !== 'Enter') keyed = Date.now(); }, onpointerdown: () => { keyed = 0; },
+    onchange: () => { clearTimeout(wait); if (Date.now() - keyed > 1500) done(); else wait = setTimeout(done, 1500); }, onblur: () => { if (wait) done(); } }, options);
+  const done = () => { clearTimeout(wait); wait = 0; if (el.value !== was) { was = el.value; onpick(el.value); } };
+  was = el.value;
+  return el;
+}
 export async function setCat(t, cat) {
   await db.save([{ id: t.id, set: { cat, parts: null } }], 'Category set');
   const rule = matchRule(t.raw || t.desc, db.h.rules);
@@ -43,7 +54,7 @@ export function txnRow(t, { showDate = true, showAcct = true, pick } = {}) {
   const H = db.h, bad = isSplit(t) && !splitOk(t);
   const meta = [showDate && shortDate(t.date), showAcct && acctName(H, t.acct), t.note].filter(Boolean).join(', ');
   const cat = isSplit(t) ? btn(bad ? 'Fix split' : `Split in ${t.parts.length}`, () => splitTxn(t), 'small split')
-    : h('select', { 'aria-label': `Category for ${t.desc}, ${usd(t.amt)}`, class: H.cat[t.cat] ? null : 'none', onchange: e => setCat(t, e.target.value) }, optionList(catOptions(t.cat), t.cat));
+    : catSelect({ 'aria-label': `Category for ${t.desc}, ${usd(t.amt)}`, class: H.cat[t.cat] ? null : 'none' }, optionList(catOptions(t.cat), t.cat), v => setCat(t, v));
   return h('li', { class: 'txn' + (pick ? ' pick' : '') }, pick && h('label', { class: 'tick' }, h('input', { type: 'checkbox', checked: pick.has(t.id), 'aria-label': `Select ${t.desc}`, onchange: e => pick.toggle(t.id, e.target.checked) })),
     h('button', { type: 'button', class: 'open', onclick: () => editTxn(t) }, h('span', { class: 'l' }, t.desc), h('span', { class: 'r' }, money(t.amt))), h('span', { class: 'meta' }, meta), cat);
 }
