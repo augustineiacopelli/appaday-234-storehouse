@@ -1,0 +1,54 @@
+// The daily report email: report object in, { subject, html, text } out.
+// Runs unchanged in the app (preview) and in the Apps Script worker (sending).
+import { usd } from './money.js';
+
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const F = "font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;";
+const C = { ink: '#1d2a24', soft: '#5a6a62', line: '#dfe6e1', page: '#eef2ef', card: '#ffffff', deep: '#17593b', bar: '#289664', track: '#e3eae5', bad: '#b3261e', warn: '#8a5a00' };
+const p = (html, x = '') => `<div style="${F}font-size:15px;line-height:1.5;color:${C.ink};${x}">${html}</div>`;
+const row2 = (l, r, sub = '', x = '') => `<tr><td class="ln" style="${F}padding:10px 0;border-top:1px solid ${C.line};font-size:15px;line-height:1.35;color:${C.ink}">${l}${sub ? `<div class="sf" style="font-size:13px;color:${C.soft};padding-top:2px">${sub}</div>` : ''}</td><td class="ln" align="right" valign="top" style="${F}padding:10px 0 10px 12px;border-top:1px solid ${C.line};font-size:15px;color:${C.ink};white-space:nowrap;${x}">${r}</td></tr>`;
+const table = rows => `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse">${rows}</table>`;
+const section = (title, body, note = '') => `<tr><td class="cd" style="background:${C.card};padding:22px 20px 18px;border-top:8px solid ${C.page}"><h2 class="tx" style="${F}margin:0 0 ${note ? 2 : 10}px;font-size:18px;line-height:1.3;font-weight:700;color:${C.ink}">${esc(title)}</h2>${note ? `<div class="sf" style="${F}font-size:13px;line-height:1.45;color:${C.soft};padding-bottom:10px">${note}</div>` : ''}${body}</td></tr>`;
+const button = (label, url) => `<table role="presentation" cellpadding="0" cellspacing="0" style="margin-top:14px"><tr><td style="background:${C.deep};border-radius:6px"><a href="${esc(url)}" style="${F}display:inline-block;padding:12px 18px;font-size:15px;font-weight:600;color:#ffffff;text-decoration:none">${esc(label)}</a></td></tr></table>`;
+const figure = (label, big, small, w) => `<td width="${w}" valign="top" style="${F}padding:0 6px 0 0"><div class="sf" style="font-size:13px;color:${C.soft}">${esc(label)}</div><div class="tx" style="font-size:20px;line-height:1.35;font-weight:700;color:${C.ink};white-space:nowrap">${big}</div><div class="sf" style="font-size:13px;line-height:1.35;color:${C.soft}">${small}</div></td>`;
+// A bar never relies on color: the words beside it say over or left.
+const bar = (spent, budget) => {
+  const over = spent > budget, full = Math.max(spent, budget, 1), a = Math.max(1, Math.round(100 * Math.min(spent, budget) / full)), b = 100 - a;
+  const cell = (w, bg) => `<td width="${w}%" style="background:${bg};height:8px;line-height:8px;font-size:1px">&nbsp;</td>`;
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:6px 0 4px"><tr>${cell(a, C.bar)}${b ? `<td width="2" style="font-size:1px;line-height:8px">&nbsp;</td>${cell(b, over ? C.bad : C.track)}` : ''}</tr></table>`;
+};
+const n = (k, one, many) => `${k} ${k === 1 ? one : many}`;
+const cap = (list, max, render, more) => list.slice(0, max).map(render).join('') + (list.length > max ? row2(`<span class="sf" style="color:${C.soft}">${list.length - max} more in Storehouse</span>`, '') : '');
+
+export function renderEmail(r) {
+  const left = r.month.budget - r.month.spent, over = left < 0;
+  const lead = !r.month.budget ? `${usd(r.month.spent, true)} spent so far this month.` : over ? `Spending is ${usd(-left, true)} over the plan so far this month.` : `Spending is ${usd(left, true)} under the plan so far this month.`;
+  const s = [], t = [];
+  const add = (title, html, lines, note) => { s.push(section(title, html, note && esc(note))); t.push(title.toUpperCase() + (note ? '\n' + note : ''), ...lines, ''); };
+  const pct = r.net.was ? ` (${Math.abs(100 * (r.net.now - r.net.was) / Math.abs(r.net.was)).toFixed(1)}%)` : '';
+  const dNet = r.net.now - r.net.was, netNote = r.net.since ? `${dNet >= 0 ? 'Up' : 'Down'} ${usd(Math.abs(dNet), true)}${pct} since ${r.net.since}` : '';
+
+  if (r.problem) add('This report has a problem', p(esc(r.problem), `border-left:4px solid ${C.bad};padding-left:12px`), [r.problem]);
+  if (!r.summaryOnly && r.aiProblem) add('No summary today', p(esc(r.aiProblem)), [r.aiProblem]);
+  if (!r.summaryOnly && r.ai) add('What stands out', p(esc(r.ai.summary)) + (r.ai.actions.length ? `<div class="tx" style="${F}font-size:15px;font-weight:700;color:${C.ink};padding:14px 0 4px">Worth doing</div>` + table(r.ai.actions.map(a => row2(esc(a), '')).join('')) : ''), [r.ai.summary, ...r.ai.actions.map(a => '- ' + a)]);
+  if (r.review.length) add(`${n(r.review.length, 'transaction needs', 'transactions need')} a look`,
+    (r.summaryOnly ? '' : table(cap(r.review, 10, x => row2(esc(x.desc), usd(x.amt), esc(`${x.date}, ${x.acct}. ${x.why}`)), ''))) + button('Sort these in Storehouse', r.url + '#/review'),
+    r.summaryOnly ? [] : r.review.map(x => `${x.date}  ${x.desc}  ${usd(x.amt)}  ${x.why}`));
+  if (!r.summaryOnly) {
+    if (r.flags.length) add('Spending to watch', table(r.flags.map(f => row2(`<strong>${esc(f.name)}</strong>`, usd(f.total), esc(`${f.red ? 'Past the limit' : 'Getting close'}: limit ${usd(f.limit, true)}, ${n(f.count, 'purchase', 'purchases')} in 28 days. For ${f.who}.`), `font-weight:700;color:${f.red ? C.bad : C.warn}`)).join('')), r.flags.map(f => `${f.name}: ${usd(f.total)} of ${usd(f.limit, true)} (${f.who})`));
+    if (r.month.budget || r.over.length) add(r.over.length ? `${n(r.over.length, 'group is', 'groups are')} over plan` : 'Every group is within plan',
+      r.over.map(g => `<div style="padding:8px 0 4px">${table(`<tr><td class="tx" style="${F}font-size:15px;font-weight:600;color:${C.ink}">${esc(g.name)}</td><td align="right" style="${F}font-size:15px;font-weight:700;color:${C.bad};white-space:nowrap" class="bd">${usd(g.spent - g.budget, true)} over</td></tr>`)}${bar(g.spent, g.budget)}<div class="sf" style="${F}font-size:13px;color:${C.soft}">${usd(g.spent, true)} spent, ${usd(g.budget, true)} planned. Year: ${usd(g.ySpent, true)} of ${usd(g.yBudget, true)}.</div></div>`).join(''),
+      r.over.map(g => `${g.name}: ${usd(g.spent, true)} spent, ${usd(g.budget, true)} planned, ${usd(g.spent - g.budget, true)} over`), `Month to date. ${n(r.withinCount, 'other group is', 'other groups are')} within plan.`);
+    if (r.bills.length && r.low) add('Coming up', table(r.bills.map(b => row2(esc(b.name), usd(b.amt), esc(b.date))).join('')), r.bills.map(b => `${b.date}  ${b.name}  ${usd(b.amt)}`), `Checking should stay above ${usd(r.low.bal, true)} through ${r.low.through}, with the low on ${r.low.date}.`);
+    if (r.recent.length) add('Last three days', table(cap(r.recent, 40, x => row2(esc(x.desc), (x.amt > 0 ? '+' : '') + usd(x.amt), esc(`${x.date}, ${x.cat}`) + `<br>${esc(x.acct)}`), '')), r.recent.map(x => `${x.date}  ${x.desc}  ${usd(x.amt)}  ${x.cat}`), `${n(r.recent.length, 'transaction', 'transactions')}, not counting today.`);
+    add('Where the money is', table(r.balances.map(b => row2(b.total ? `<strong>${esc(b.name)}</strong>` : esc(b.name), usd(b.cents), b.note ? esc(b.note) : '', b.total ? 'font-weight:700' : '')).join('')), r.balances.map(b => `${b.name}: ${usd(b.cents)}`), r.moreBalances ? `Largest first. ${r.moreBalances} more in Storehouse.` : '');
+    if (r.charts) r.charts.forEach(c => { s.push(section(c.title, `<img src="${esc(c.src)}" width="560" alt="${esc(c.alt)}" style="display:block;width:100%;max-width:560px;height:auto;border:0;border-radius:4px">`)); t.push(c.title.toUpperCase(), c.alt, ''); });
+  }
+  const pre = r.summaryOnly ? 'Your Storehouse report is ready.' : `${lead} Checking ${usd(r.checking.now, true)}. ${n(r.review.length, 'item needs', 'items need')} a look.`;
+  const head = `<tr><td style="background:${C.deep};padding:20px"><div style="${F}font-size:14px;color:#d5e8dc">${esc(r.household)}, ${esc(r.date)}</div><h1 style="${F}margin:6px 0 0;font-size:26px;line-height:1.25;font-weight:700;color:#ffffff">${esc(lead)}</h1></td></tr>`
+    + (r.summaryOnly ? '' : `<tr><td class="cd" style="background:${C.card};padding:18px 14px 18px 20px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>${figure('This month', usd(r.month.spent, true), r.month.budget ? `of ${usd(r.month.budget, true)} planned` : 'No plan yet', '33%')}${figure('Checking', usd(r.checking.now, true), `28-day average ${usd(r.checking.avg, true)}`, '32%')}${figure('Net worth', usd(r.net.now, true), esc(netNote), '35%')}</tr></table></td></tr>`);
+  const foot = `Figures use transactions through ${r.asOf.txns} and balances entered by ${r.asOf.balances}.`;
+  const html = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><meta name="supported-color-schemes" content="light dark"><title>${esc(r.subject)}</title><style>@media (prefers-color-scheme:dark){.pg{background:#101613!important}.cd{background:#1a231e!important;border-top-color:#101613!important}.tx,.cd div,.ln{color:#e8efea!important}.sf,.cd .sf{color:#a5b5ac!important}.ln{border-top-color:#2e3a33!important}.bd{color:#ff9a90!important}.lk{color:#7fd3a6!important}}</style></head><body class="pg" style="margin:0;padding:0;background:${C.page}"><div style="display:none;max-height:0;overflow:hidden">${esc(pre)}</div><table role="presentation" class="pg" width="100%" cellpadding="0" cellspacing="0" style="background:${C.page}"><tr><td align="center" style="padding:0"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px">${head}${s.join('')}<tr><td style="padding:18px 20px 28px">${p(esc(foot) + `<br><a href="${esc(r.url)}" style="color:${C.deep}" class="lk">Open Storehouse</a>`, `font-size:13px;color:${C.soft}`).replace('<div', '<div class="sf"')}</td></tr></table></td></tr></table></body></html>`;
+  const figs = r.summaryOnly ? [] : [`This month: ${usd(r.month.spent, true)} of ${usd(r.month.budget, true)} planned`, `Checking: ${usd(r.checking.now)} (28-day average ${usd(r.checking.avg)})`, `Net worth: ${usd(r.net.now, true)}. ${netNote}`];
+  return { subject: r.subject, html, text: [`${r.household}, ${r.date}`, lead, '', ...figs, '', ...t, foot, r.url].join('\n') };
+}

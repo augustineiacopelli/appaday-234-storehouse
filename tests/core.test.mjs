@@ -1,0 +1,219 @@
+import { t, done, eq, ok } from './lib.mjs';
+import * as D from '../js/core/dates.js';
+import * as M from '../js/core/money.js';
+import * as L from '../js/core/ledger.js';
+import * as B from '../js/core/budget.js';
+import * as Bal from '../js/core/balances.js';
+import * as F from '../js/core/forecast.js';
+import * as I from '../js/core/import.js';
+import * as R from '../js/core/rules.js';
+import * as V from '../js/core/review.js';
+import * as X from '../js/core/xlsx.js';
+import { payoff } from '../js/core/debt.js';
+import { runReport, csv } from '../js/core/reports.js';
+import { household } from '../js/core/household.js';
+import { alike, budgetTasks, freshActions, newTask } from '../js/core/tasks.js';
+import { nextTry } from '../js/core/facts.js';
+
+let id = 0;
+const rec = (t, o) => ({ t, id: o.id || 'r' + ++id, ...o });
+const T = (date, desc, amt, acct = 'chk', x = {}) => rec('txn', { date, desc, amt, acct, cat: 'g', ...x });
+
+// ---------- money and dates ----------
+await t('money', () => { for (const [a, b] of [['$1,234.50', 123450], ['(12.00)', -1200], ['-5', -500], ['-$5.10', -510], ['$(5.10)', -510], [0.29, 29], ['12-', -1200], ['', null], ['n/a', null], ['.5', 50], ['1.2.3', null], ['1-2', null], [1.005, 101], ['1.005', 101], [-1.005, -101], ['0.00', 0], ['+7', 700]]) eq(M.toCents(a), b, String(a)); });
+await t('usd', () => { eq(M.usd(-123456), '-$1,234.56'); eq(M.usd(-40, true), '$0'); eq(M.usd(150, true), '$2'); eq(M.plain(1200), '12'); });
+await t('dates', () => {
+  const p = (a, b, o) => eq(D.parseDate(a, o), b, String(a));
+  p('3/4/2026', '2026-03-04'); p('3/4/2026', '2026-04-03', 'dmy'); p('03-04-26', '2026-03-04'); p('2026-02-29', null); p('2028-02-29', '2028-02-29'); p('20260304120000[-6:CST]', '2026-03-04');
+  p('December 9, 2026', '2026-12-09'); p('Dec 9 2026', '2026-12-09'); p('Wed, Dec 9, 2026', '2026-12-09'); p('9-Dec-26', '2026-12-09'); p(46023, '2026-01-01'); p('13/40/2026', null); p('', null); p('Check 1187', null); p("1/5'26", '2026-01-05'); p('12.50', null);
+  eq(D.addMonths('2026-01', -1), '2025-12'); eq(D.monthEnd('2028-02-10'), '2028-02-29'); eq(D.weekday('2026-12-27'), 'Sunday');
+  // Late evening in Kansas is already tomorrow in London, and daylight saving days still count as one day.
+  eq(D.dateIn('America/Chicago', Date.parse('2027-01-01T04:30:00Z')), '2026-12-31'); eq(D.dateIn('Europe/London', Date.parse('2027-01-01T04:30:00Z')), '2027-01-01');
+  eq(D.addDays('2026-03-07', 2), '2026-03-09'); eq(D.addDays('2026-10-31', 2), '2026-11-02'); eq(D.dateIn('America/Chicago', Date.parse('2026-03-08T08:30:00Z')), '2026-03-08');
+});
+
+// ---------- ledger ----------
+await t('splits', () => {
+  const s = T('2026-03-02', 'Big Box', -10000, 'chk', { parts: [{ cat: 'a', amt: -6000 }, { cat: 'b', amt: -4000 }] });
+  ok(L.splitOk(s)); eq(L.netByCat([s], '2026-03-01', '2026-03-31'), { a: -6000, b: -4000 });
+  eq(L.netByCat([{ ...s, amt: -11000 }], '2026-03-01', '2026-03-31'), { '': -11000 }, 'an unfinished split counts whole, as uncategorized');
+});
+await t('refunds net, transfers and removed rows stay out', () => {
+  const h = household([rec('cat', { id: 'g', name: 'Groceries', kind: 'expense', group: 'f' }), rec('cat', { id: 'x', name: 'Transfer', kind: 'transfer' }), rec('cat', { id: 'p', name: 'Pay', kind: 'income' }), rec('group', { id: 'f', name: 'Food' }),
+    T('2026-03-02', 'Shop', -5000), T('2026-03-03', 'Refund', 1000), T('2026-03-03', 'Move', -9000, 'chk', { cat: 'x' }), T('2026-03-04', 'Pay', 80000, 'chk', { cat: 'p' }), T('2026-03-04', 'Gone', -700, 'chk', { del: true }), T('2026-03-05', 'Mystery', -300, 'chk', { cat: '' })]);
+  const b = B.budgetTable(h, 'month', '2026-03-10');
+  eq([b.groups[0].spent, b.loose, b.spent, b.got], [4000, 300, 4300, 80000]);
+});
+
+// ---------- budget ----------
+const com = { id: 'c', name: 'C', type: 'committed', kind: 'expense' }, dis = { id: 'd', name: 'D', type: 'discretionary', kind: 'expense' };
+const plan = { fullMonth: true, versions: [{ start: '2026-01-01', income: 6000000, lines: { c: 10000, d: 0.05 } }, { start: '2026-08-01', income: 7200000, lines: { c: 12000, d: 0.04 } }] };
+await t('budget versions', () => {
+  const by = (d, h, k) => Math.round((120000 * d + 144000 * h) / k);
+  eq(B.yearBudget(com, plan, '2026-10-10'), by(212, 71, 365)); eq(B.yearBudget(dis, plan, '2026-10-10'), Math.round((300000 * 212 + 288000 * 71) / 365));
+  eq(B.monthBudget(com, plan, '2026-10-10'), 12000); eq(B.monthBudget(com, { ...plan, fullMonth: false }, '2026-10-10'), Math.round(144000 * 10 / 365)); eq(B.monthBudget(dis, plan, '2026-10-10'), Math.round(288000 * 10 / 365));
+});
+await t('January, New Year and leap years need no rollover', () => {
+  eq(B.monthBudget(com, plan, '2027-01-01'), 12000); eq(B.yearBudget(com, plan, '2027-01-01'), Math.round(144000 / 365)); eq(B.yearBudget(com, plan, '2027-01-05'), Math.round(144000 * 5 / 365)); eq(B.yearBudget(com, plan, '2028-12-31'), 144000); eq(B.yearBudget(com, plan, '2026-12-31'), by2());
+  function by2() { return Math.round((120000 * 212 + 144000 * 153) / 365); }
+});
+await t('two versions in one month', () => {
+  const p = { fullMonth: false, versions: [{ start: '2026-01-01', income: 0, lines: { c: 10000 } }, { start: '2026-03-11', income: 0, lines: { c: 20000 } }] };
+  eq(B.monthBudget(com, p, '2026-03-20'), Math.round((120000 * 10 + 240000 * 10) / 365)); eq(B.monthBudget(com, { ...p, fullMonth: true }, '2026-03-05'), 10000); eq(B.monthBudget(com, { ...p, fullMonth: true }, '2026-03-20'), 20000);
+});
+const hh = (extra = []) => household([rec('cat', com), rec('cat', { ...dis, roll: true }), ...plan.versions.map((v, i) => rec('plan', { id: 'p' + i, ...v })), ...extra]);
+await t('closed category keeps its past', () => {
+  const h = household([rec('cat', { ...com, closed: '2026-06-01' }), T('2026-02-02', 'x', -500, 'chk', { cat: 'c' })]);
+  eq(B.budgetTable(h, 'year', '2026-10-10').groups[0].cats[0].spent, 500); eq(B.budgetTable(h, 'month', '2026-10-10').groups.length, 0);
+});
+await t('rollover within the year only', () => {
+  const h = hh([T('2026-08-10', 'x', -10000, 'chk', { cat: 'd' }), T('2025-12-10', 'x', -999999, 'chk', { cat: 'd' })]);
+  let want = 0; for (let m = 1; m <= 8; m++) want += B.monthBudget(dis, plan, D.monthEnd(`2026-0${m}-01`));
+  eq(B.carried(h, h.cat.d, '2026-09-15'), want - 10000); eq(B.carried(h, h.cat.d, '2027-01-15'), 0); eq(B.carried(h, h.cat.c, '2026-09-15'), 0);
+});
+await t('plan check', () => {
+  const v = { income: 1000000, surplus: 50000, lines: { c: 50000, d: 0.34 } };
+  eq(B.planCheck(v, [com, dis], 10000), { committed: 600000, discretionary: 340000, left: 10000, ok: true }); eq(B.planCheck({ ...v, surplus: 0 }, [com, dis], 10000).ok, false);
+});
+await t('suggested committed amount', () => {
+  const m = i => `2026-${String(i).padStart(2, '0')}-05`, a = [];
+  for (let i = 1; i <= 9; i++) a.push(T(m(i), 'bill', -(10000 + i * 100), 'chk', { cat: 'c' }));
+  eq(B.suggestCommitted(household([rec('cat', com), ...a]), 'c', '2026-10-10').amount, 10800);
+  const rare = household([rec('cat', com), T('2026-01-02', 's', -1, 'chk', { cat: 'z' }), T('2026-03-02', 'tags', -9000, 'chk', { cat: 'c' })]);
+  eq(B.suggestCommitted(rare, 'c', '2026-10-10').amount, 1000); eq(B.suggestCommitted(household([]), 'c', '2026-10-10').amount, 0);
+});
+
+// ---------- balances ----------
+const accts = [rec('acct', { id: 'chk', name: 'Checking', kind: 'checking', live: true, quick: true }), rec('acct', { id: 'card', name: 'Card', kind: 'card', live: true, owed: true }), rec('acct', { id: 'house', name: 'House', kind: 'property' })];
+const ent = [['chk', '2026-01-01', 100000], ['card', '2026-01-01', 5000], ['house', '2026-01-01', 9000000], ['chk', '2026-02-01', 70000]].map(([acct, date, cents]) => rec('bal', { acct, date, cents }));
+const tx = [T('2026-01-10', 'x', -2000), T('2026-01-12', 'y', -3000, 'card'), T('2026-01-20', 'pay', 4000, 'card'), T('2026-02-01', 'same day as the entry', -5), T('2026-02-03', 'z', -1000)];
+await t('balances', () => {
+  const b = Bal.balances(household([...accts, ...ent, ...tx]));
+  eq(b.on('chk', '2026-01-31'), 98000); eq(b.on('chk', '2026-02-05'), 69000); eq(b.on('card', '2026-01-15'), 8000); eq(b.net('2026-02-05'), { assets: 9069000, debts: 4000, net: 9065000 }); eq(b.on('chk', '2025-12-31'), null); eq(b.quick('2026-02-05'), 69000);
+});
+await t('bank running balance is an entry, a typed one wins, order within a day holds', () => {
+  const run = [T('2026-03-01', 'a', -100, 'chk', { bal: 9900, seq: 1 }), T('2026-03-01', 'b', -9000, 'chk', { bal: 900, seq: 2 }), T('2026-03-01', 'c', 5000, 'chk', { bal: 5900, seq: 3 }), T('2026-03-03', 'manual', -400, 'chk', { seq: 4 })];
+  let b = Bal.balances(household([...accts, ...run].reverse()));
+  eq(b.on('chk', '2026-03-01'), 5900); eq(b.on('chk', '2026-03-04'), 5500); eq(b.low('chk', '2026-03-01'), 900); eq(b.low('chk', '2026-03-02'), 5900);
+  eq(b.average28('chk', '2026-03-04'), Math.round((900 + 5900 + 5500 + 5500) / 4));
+  b = Bal.balances(household([...accts, ...run, rec('bal', { acct: 'chk', date: '2026-03-01', cents: 7000 })])); eq(b.on('chk', '2026-03-04'), 6600);
+});
+await t('closed and uncounted accounts', () => {
+  const b = Bal.balances(household([{ ...accts[2], closed: '2026-06-01' }, rec('acct', { id: 's', name: 'S', skip: true }), ent[2], rec('bal', { acct: 's', date: '2026-01-01', cents: 5 })]));
+  eq(b.net('2026-05-31').net, 9000000); eq(b.net('2026-06-01'), null);
+});
+await t('history hands over to calculated net worth', () => {
+  const h = household([...accts, ...ent, rec('hist', { month: '2025-12', days: { '01': [100, 1], 30: [300, 1] } })]), b = Bal.balances(h), s = Bal.netSeries(h, b, '2025-12-15', '2026-01-02');
+  eq(s[0], { date: '2025-12-15', net: 100 }); eq(s.find(p => p.date === '2025-12-30').net, 300); eq(s.find(p => p.date === '2026-01-01').net, 9095000); eq(s.some(p => p.date === '2025-12-31'), false);
+});
+await t('milestone', () => {
+  const p = Array.from({ length: 200 }, (_, i) => ({ date: D.addDays('2026-01-01', i), net: 1000000 + i * 1000 }));
+  eq(Bal.milestoneDate(p, 1300000, '2026-07-20'), D.addDays('2026-01-01', 300)); eq(Bal.milestoneDate(p.map(x => ({ ...x, net: -x.net })), 5, '2026-07-20'), null);
+});
+
+// ---------- forecast ----------
+await t('recurring dates', () => {
+  const o = (next, every, a, b) => F.occurrences({ next, every }, a, b);
+  eq(o('2026-01-31', 'month', '2026-01-01', '2026-04-30'), ['2026-01-31', '2026-02-28', '2026-03-31', '2026-04-30']); eq(o('2026-01-02', '2week', '2026-01-10', '2026-02-01'), ['2026-01-16', '2026-01-30']);
+  eq(o('2026-01-15', 'halfmonth', '2026-01-01', '2026-02-28'), ['2026-01-15', '2026-01-30', '2026-02-15', '2026-02-28']); eq(o('2026-01-20', 'halfmonth', '2026-01-01', '2026-02-28'), ['2026-01-20', '2026-02-05', '2026-02-20']); eq(o('2028-02-29', 'year', '2028-01-01', '2030-12-31'), ['2028-02-29', '2029-02-28', '2030-02-28']); eq(o('2026-01-01', 'nonsense', '2026-01-01', '2026-02-01'), []);
+});
+await t('forecast', () => {
+  const f = F.forecast(50000, [{ name: 'Pay', amt: 80000, next: '2026-03-13', every: '2week' }, { name: 'Rent', amt: -110000, next: '2026-04-01', every: 'month' }], '2026-03-10', 30, 1000);
+  eq(f.rows.length, 30); eq(f.rows[29].bal, 50000 + 160000 - 110000 - 30000); eq(f.low.date, '2026-03-12');
+});
+await t('bills are suggested from steady charges only', () => {
+  const list = [];
+  for (let m = 1; m <= 6; m++) { list.push(T(`2026-0${m}-03`, `Water Co 00${m}`, -4100 - m)); list.push(T(`2026-0${m}-09`, 'Market', -3000 * m)); }
+  const s = F.suggestBills(household([...accts, ...list]), '2026-06-20'); eq(s.map(b => [b.every, b.next, b.amt]), [['month', '2026-07-03', -4105]]);
+});
+
+// ---------- debt ----------
+await t('payoff', () => {
+  const d = [{ id: 'a', name: 'A', bal: 100000, rate: 0, min: 10000 }, { id: 'b', name: 'B', bal: 50000, rate: 24, min: 5000 }];
+  eq(payoff([d[0]], 0, 'snowball').months, 10); const s = payoff(d, 5000, 'avalanche'); eq(s.debts[0].id, 'b'); eq(s.series[1], 150000 + 1000 - 20000); ok(!s.never);
+  const bad = payoff([{ id: 'c', name: 'C', bal: 1000000, rate: 30, min: 20000 }], 0, 'snowball'); ok(bad.never); eq(bad.short, ['c']);
+});
+
+// ---------- import ----------
+await t('count dedupe', () => {
+  const a = T('2026-03-01', 'Cafe', -500);
+  eq(I.newRows([a, a, a], [a]).length, 2); eq(I.newRows([a, a], [a, a]).length, 0); eq(I.newRows([a], [{ ...a, del: true }]).length, 0); eq(I.newRows([a], [{ ...a, k: I.txnKey(a), desc: 'Renamed', date: '2026-03-02' }]).length, 0);
+});
+const table = (src, owed) => { const r = I.readBankText(src); eq(r.kind, 'table'); const f = { columns: r.table.columns, dateStyle: I.guessDateStyle(r.table.rows, r.table.columns.date), sign: I.guessSign(r.table.rows, r.table.columns, owed) }; return I.tableRows(r.table.rows, f); };
+await t('CSV: quotes, commas, parentheses, minus styles, newest first', () => {
+  const r = table('Account export\n\nDate,Description,Amount,Running Balance\n03/03/2026,"Smith, Jones ""& Co""",(12.50),"1,000.00"\n03/03/2026,Coffee,-3.10,"1,012.50"\n03/02/2026,Deposit,"$1,015.60",1015.60\n03/01/2026,Odd,12-,0\n,Total,5,\n');
+  eq(r.rows.map(x => [x.date, x.desc, x.amt]), [['2026-03-01', 'Odd', -1200], ['2026-03-02', 'Deposit', 101560], ['2026-03-03', 'Coffee', -310], ['2026-03-03', 'Smith, Jones "& Co"', -1250]]); eq(r.bad.length, 1);
+});
+await t('debit and credit columns, either sign', () => {
+  eq(table('Date;Payee;Debit;Credit\n1/2/2026;A;5.00;\n1/3/2026;B;;7.00').rows.map(r => r.amt), [-500, 700]); eq(table('Date,Payee,Debit,Credit\n1/2/2026,A,-5.00,\n1/3/2026,B,,7.00').rows.map(r => r.amt), [-500, 700]);
+  eq(table('Date,Payee,Debit,Credit\n1/2/2026,A,5.00,\n1/3/2026,B,6.00,\n1/4/2026,Reversal,-6.00,').rows.map(r => r.amt), [-500, -600, 600]);
+});
+await t('card file with positive purchases', () => eq(table('Date,Name,Amount\n1/2/2026,A,5.00\n1/3/2026,B,6.00\n1/3/2026,Payment,-9.00', true).rows.map(r => r.amt), [-500, -600, 900]));
+await t('day first dates', () => eq(table('Date,Name,Amount\n02/01/2026,A,5.00\n15/01/2026,B,6.00').rows.map(r => r.date), ['2026-01-02', '2026-01-15']));
+await t('pending is skipped wherever the bank shows it', () => {
+  eq(table('Date,Description,Amount,Status\n1/2/2026,A,-5,Posted\n1/3/2026,B,-6,Pending\n1/3/2026,C,-6,Processing').rows.map(r => !!r.pending), [false, true, true]);
+  eq(table('Transaction Date,Posted Date,Description,Debit,Credit\n1/2/2026,1/3/2026,A,5,\n1/4/2026,,B,6,').rows.map(r => [r.date, !!r.pending]), [['2026-01-03', false], ['2026-01-04', true]], 'blank posted date');
+  eq(table('1/2/2026\t\tShop one\t$5.00\t\tPosted\t$95.00\n1/3/2026\t1187\tShop two\t$6.00\t\tPending\t$89.00').rows.map(r => [r.amt, r.bal, !!r.pending]), [[-500, 9500, false], [-600, 8900, true]], 'pasted table with no header');
+  const list = s => I.readBankText(s).statements[0].rows.map(r => [r.desc, r.amt, r.pending]);
+  eq(list('Corner Cup\nPending\n$4.00\nGreen Market\n12/20/2026\n$11.00\nRefund Desk\n12/19/2026\n+$3.00'), [['Corner Cup', -400, true], ['Refund Desk', 300, false], ['Green Market', -1100, false]], 'Pending in place of a date');
+  eq(list('Corner Cup\n12/21/2026\nPending\n$4.00\nGreen Market\n12/20/2026\n$11.00').map(r => r[2]), [false, true], 'Pending under the date');
+  eq(list('Pending\nCorner Cup\n12/21/2026\n$4.00\nTaco Stand\n12/21/2026\n$5.00\nPosted\nGreen Market\n12/20/2026\n$11.00').map(r => r[2]), [false, true, true], 'Pending as a heading');
+  const p = I.planImport({ rows: table('Date,Description,Amount,Status\n1/2/2026,A,-5,Posted\n1/3/2026,B,-6,Pending').rows, acct: 'chk', existing: [], rules: [], cats: [] }); eq([p.fresh.length, p.pending], [1, 1]);
+});
+await t('OFX and QFX', () => {
+  const s = I.readBankText('OFXHEADER:100\n<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><BANKACCTFROM><ACCTID>000111222\n</BANKACCTFROM><BANKTRANLIST><STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20260303120000[-6:CST]<TRNAMT>-45.10<FITID>1<NAME>Tom &amp; Co<MEMO>Lunch</STMTTRN><STMTTRN><TRNTYPE>CREDIT<DTPOSTED>20260302<TRNAMT>+100.00<FITID>2<NAME>Pay</STMTTRN></BANKTRANLIST><LEDGERBAL><BALAMT>954.90<DTASOF>20260304</LEDGERBAL><AVAILBAL><BALAMT>1.00</AVAILBAL></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>').statements;
+  eq(s.length, 1); eq(s[0].rows.map(r => [r.date, r.desc, r.amt, r.note]), [['2026-03-02', 'Pay', 10000, ''], ['2026-03-03', 'Tom & Co', -4510, 'Lunch']]); eq(s[0].ledger, { date: '2026-03-04', cents: 95490 }); eq(s[0].signature, 'ofx:1222');
+});
+await t('QIF', () => eq(I.readBankText("!Type:Bank\nD1/ 5'26\nT-1,200.00\nPRent\nN101\nMJan\n^\nD1/6'26\nT50\nPGift\n^\n").statements[0].rows.map(r => [r.date, r.desc, r.amt, r.check, r.note]), [['2026-01-05', 'Rent', -120000, '101', 'Jan'], ['2026-01-06', 'Gift', 5000, '', '']]));
+await t('import plan: rules, category names, removed rows', () => {
+  const old = T('2026-01-02', 'Cafe', -500, 'chk', { del: true }), rows = [{ date: '2026-01-02', desc: 'Cafe', amt: -500 }, { date: '2026-01-03', desc: 'Fuel stop', amt: -600, cat: 'groceries' }, { date: '2026-01-03', desc: 'Other', amt: -1, cat: 'Groceries' }];
+  const p = I.planImport({ rows, acct: 'chk', existing: [old], rules: [{ id: 'r', pattern: 'fuel', match: 'contains', cat: 'gas', priority: 1 }], cats: [{ id: 'g', name: 'Groceries' }], seq: 10 });
+  eq(p.restore, [old]); eq(p.already, 0); eq(p.fresh.map(f => [f.cat, f.seq]), [['gas', 11], ['g', 12]]);
+  eq(I.planImport({ rows, acct: 'chk', existing: [old, ...p.fresh], rules: [], cats: [] }).fresh.length, 0, 'the same file twice adds nothing');
+});
+
+// ---------- rules, flags, review ----------
+await t('rules', () => {
+  const r = [{ id: 'a', pattern: 'market', match: 'contains', priority: 20, cat: 'g' }, { id: 'b', pattern: '^corner', match: 'regex', priority: 10, cat: 'x' }, { id: 'c', pattern: '(', match: 'regex', priority: 1 }, { id: 'd', pattern: 'zzz', match: 'exact', on: false }];
+  eq(R.matchRule('Corner  MARKET 12', r).cat, 'x'); eq(R.matchRule('zzz', r), null);
+  const s = R.ruleReport(r, [T('2026-01-01', 'Corner Market', -1), T('2026-01-02', 'Big Market', -1)]); eq([s.a.hits, s.a.shadowed, s.a.by.b, s.a.agree], [1, 1, 1, 1]);
+  eq(R.replay(r, [T('2026-01-01', 'Corner Market', -1)]).map(x => x.cat), ['x']);
+});
+await t('review', () => {
+  const cats = [rec('cat', { id: 'g', name: 'G', kind: 'expense' }), rec('cat', { id: 'p', name: 'P', kind: 'income' }), rec('cat', { id: 'x', name: 'X', kind: 'transfer' })], d = '2026-06-20';
+  const h = household([...accts, ...cats, T(d, 'none', -1, 'chk', { cat: '' }), T('2026-02-01', 'old none', -2, 'chk', { cat: 'zz' }), T(d, 'split', -10, 'chk', { parts: [{ cat: 'g', amt: -4 }] }), T(d, 'inc', -3, 'chk', { cat: 'p' }), T(d, 'big', 60000), T(d, 'big ok', 70000, 'chk', { ok: true }), T(d, 'move', 50000, 'chk', { cat: 'x' }), T(d, 'card pay', 50000, 'card', { cat: 'x' }), T(d, 'twin a', -88), T(d, 'twin b', -88), T('2025-06-01', 'last year', -9, 'chk', { cat: '' })]);
+  const r = V.review(h, '2026-06-25'); eq(r.filter(x => x.problem).map(x => x.txn.desc).sort(), ['inc', 'none', 'old none', 'split']); eq(r.filter(x => !x.problem).map(x => x.txn.desc).sort(), ['big', 'move', 'twin a', 'twin b']);
+  eq(V.review(h, '2027-01-02').length, 0, 'a new year starts clean');
+});
+await t('flags', () => {
+  const h = household([rec('flag', { name: 'Coffee', patterns: ['cup', 'bean'], match: 'contains', yellow: 1000, red: 2000 }), T('2026-06-20', 'Corner Cup', -900), T('2026-06-21', 'Bean Bar', -300), T('2026-05-01', 'Bean Bar', -5000), T('2026-06-22', 'Bean refund', 100)]);
+  const f = V.flagged(h, '2026-06-25')[0]; eq([f.total, f.on, f.red, f.hits.length], [1200, true, false, 2]);
+});
+
+// ---------- reports, workbook, tasks, AI replies ----------
+await t('reports', () => {
+  const h = household([...accts, rec('cat', { id: 'g', name: 'Groceries', kind: 'expense' }), T('2026-01-05', 'A', -500), T('2026-02-05', 'A', -700), T('2026-02-06', 'A', 200)]);
+  const r = runReport(h, { rows: 'cat', cols: 'month', from: '2026-01-01', to: '2026-02-28', show: 'spent' }); eq(r.rows, [{ name: 'Groceries', cells: [500, 500], total: 1000 }]);
+  eq(csv([['=SUM(A1)', -5, 'a,"b"']]), "'=SUM(A1),-5,\"a,\"\"b\"\"\"");
+});
+await t('workbook there and back', async () => {
+  const b = X.writeWorkbook([{ name: 'A & B', rows: [['Date', 'Amt'], ['2026-01-01 <x>', -12.5], ['', 3]] }, { name: 'Two', rows: [['z']] }]), w = await X.openWorkbook(await b.arrayBuffer());
+  eq(w.names, ['A & B', 'Two']); eq(await w.sheet('A & B'), [['Date', 'Amt'], ['2026-01-01 <x>', -12.5], ['', 3]]);
+  let threw = ''; await X.openWorkbook(new ArrayBuffer(50)).catch(e => { threw = e.message; }); ok(/not an Excel/.test(threw));
+});
+await t('tasks: same advice in new words is not added twice', () => {
+  ok(alike('Call the water company about the $41 increase on the May bill.', 'Call water company about the $38.20 increase on May bill')); ok(!alike('Call the water company', 'Move $150 from vacation savings'));
+  const k = budgetTasks([newTask('Pay the dentist', 1, 'u', '2026-06-01', '2026-06-01T10:00:00Z'), { task: 'mine', notes: '' }, { task: 'Old', notes: 'from budget report 2026-05-01', doneDates: { '2026-05-02': true } }], '2026-06-05', D.addDays);
+  eq(k, { open: ['Pay the dentist'], done: [] }); eq(freshActions(['Pay the dentist!', 'Buy tires', 'Buy new tires'], k.open), ['Buy tires']);
+});
+await t('AI replies', () => {
+  const r = (text, stop) => nextTry({ stop_reason: stop || 'end_turn', content: [{ type: 'thinking' }, { type: 'text', text }] }, { max_tokens: 8000 });
+  eq(r('{"summary":"Fine.","actions":["a","b","c","d"]}').ok.actions.length, 3); eq(r('', 'max_tokens').body.max_tokens, 16000); ok(r('nope').error); ok(r('x', 'refusal').error);
+});
+
+await t('speed: 100,000 transactions', () => {
+  const big = Array.from({ length: 100000 }, (_, i) => ({ t: 'txn', id: 'b' + i, date: D.addDays('2010-01-01', i % 6000), desc: 'm' + i % 900, amt: -i % 9000, acct: 'chk', cat: 'c' + i % 60, seq: i }));
+  const s = performance.now(), h = household([...accts, ...ent, ...big]), b = Bal.balances(h); L.netByCat(h.txns, '2026-01-01', '2026-12-31'); I.newRows(big.slice(0, 500), big); Bal.netSeries(h, b, '2025-06-01', '2026-06-01'); V.review(h, '2026-06-01');
+  const ms = Math.round(performance.now() - s); console.log('  100k rows: household, year totals, duplicates, a year of net worth, review:', ms, 'ms'); ok(ms < 3000);
+});
+done('core');

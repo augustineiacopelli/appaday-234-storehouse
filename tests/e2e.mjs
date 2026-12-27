@@ -1,0 +1,213 @@
+// Drives the real app in Chrome. Run: node tests/e2e.mjs [path to the playwright package]
+// Google and the portal's shared files are stood in for, so nothing leaves this machine. Port 8234.
+// PART=house, move, sample, speed or link runs one part, so the five can run side by side.
+import { createRequire } from 'node:module';
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { done, eq, ok, t } from './lib.mjs';
+import { fakeGoogle } from './fakegoogle.mjs';
+import { writeWorkbook } from '../js/core/xlsx.js';
+
+const { chromium } = createRequire(import.meta.url)(process.argv[2] || 'playwright');
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..'), TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json' }, PARTS = ['house', 'move', 'sample', 'speed', 'link'], PART = process.env.PART || '', PORT = 8234 + Math.max(0, PARTS.indexOf(PART)), URL_ = `http://localhost:${PORT}/`;
+const server = http.createServer((q, s) => { const f = path.join(ROOT, decodeURIComponent(q.url.split('?')[0]).replace(/\/$/, '/index.html')); try { const b = fs.readFileSync(f); s.writeHead(200, { 'content-type': TYPES[path.extname(f)] || 'text/plain' }); s.end(b); } catch (e) { s.writeHead(404); s.end(); } }).listen(PORT);
+const browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
+const STUB = { 'save.js': '', 'models.js': 'window.AppModels={get:async()=>"test-model",fill(){},effort:()=>null};', 'keys.js': 'window.AppKeys={has:()=>false,get:async()=>"",mountSettings(){}};' };
+const problems = [], outside = []; let last = null;
+async function open({ width = 375, scheme = 'light', url = '', stub = STUB, cloud = null } = {}) {
+  const c = await browser.newContext({ viewport: { width, height: width < 600 ? 812 : 900 }, colorScheme: scheme, acceptDownloads: true, timezoneId: 'America/Chicago' });
+  await c.route(u => u.hostname !== 'localhost', r => {
+    const u = new URL(r.request().url());
+    if (u.hostname === 'augustineiacopelli.github.io') { const n = u.pathname.split('/').pop(); return r.fulfill({ status: 200, body: stub[n] || '', contentType: n.endsWith('.js') ? 'text/javascript' : 'application/json' }); }
+    const reply = cloud && cloud(u, r.request()); if (reply) return r.fulfill(reply);
+    if (!/fonts\.g/.test(u.hostname)) outside.push(u.hostname);
+    return r.fulfill({ status: 200, body: '', contentType: 'text/css' });
+  });
+  const p = await c.newPage(); p.setDefaultTimeout(6000); last = p;
+  p.on('pageerror', e => problems.push('page: ' + e.message)); p.on('console', m => { if (m.type() === 'error') problems.push('console: ' + m.text()); });
+  await p.goto(URL_ + url); await p.waitForSelector('h1');
+  return p;
+}
+const go = async (p, r) => { await p.evaluate(x => { location.hash = '#/' + x; }, r); await p.waitForTimeout(120); };
+const main = p => p.locator('main').innerText(), tap = (p, name) => p.getByRole('button', { name, exact: true }).first().click();
+const PASS = 'correct horse battery', state = p => p.evaluate(async () => { const s = await import('./js/state.js'); return { txns: s.db.h.txns.length, net: (s.bal().net(s.today()) || {}).net, cats: s.db.h.cats.length, accts: s.db.h.accts.map(a => a.name), mode: s.db.mode }; });
+const upload = async (p, click, name, body) => { const [c] = await Promise.all([p.waitForEvent('filechooser'), click()]); await c.setFiles({ name, mimeType: 'application/octet-stream', buffer: Buffer.from(body) }); };
+const CSV = 'Date,Description,Amount,Status\n' + ['12/02/2026,PLANTED MERCHANT 77,-41.10,Posted', '12/03/2026,GREEN VALLEY,-20.00,Posted', '12/03/2026,GREEN VALLEY,-20.00,Posted', '12/04/2026,PAYROLL,1500.00,Posted', '12/05/2026,NOT YET,-9.99,Pending'].join('\n');
+
+process.on('uncaughtException', async e => { console.error(e.message.slice(0, 600)); console.error(problems.slice(0, 5)); if (last) { console.error((await last.locator('body').innerText().catch(() => '')).slice(0, 700)); await last.screenshot({ path: '/tmp/e2e-fail.png' }).catch(() => {}); } process.exit(1); });
+
+const part = async (name, f) => { if (!PART || PART === name) await f(); };
+
+await part('house', async () => {
+const p = await open();
+await t('a first visit makes a household', async () => {
+  await tap(p, /Start my own/); await p.getByLabel('Household name').fill('Test house'); await p.getByLabel('Your first name').fill('Pat');
+  await p.getByLabel('Choose a passphrase').fill('short'); await tap(p, 'Create it'); ok((await main(p)).includes('Use at least'));
+  await p.getByLabel('Choose a passphrase').fill(PASS); await p.getByLabel('Type it again').fill(PASS); await tap(p, 'Create it');
+  await p.waitForSelector('.nav'); eq((await state(p)).mode, 'own');
+});
+await t('every setup step can be skipped or marked, and Home then stops asking', async () => {
+  await go(p, 'setup'); let n = 0; for (; n < 12; n++) { const b = p.locator('main .steps button').first(); if (!await b.count()) break; await b.click(); await p.waitForTimeout(80); }
+  eq(n, 8); ok(!(await main(p)).includes('Mark done')); await go(p, 'home'); ok(!(await main(p)).includes('Next:')); // adding a name already finished the ninth
+});
+await t('an account is added, with its opening balance', async () => {
+  await go(p, 'accounts'); await tap(p, 'Add an account'); const d = p.locator('dialog'); await d.getByLabel('Name', { exact: true }).fill('Family checking'); await d.getByLabel(/^Balance now/).fill('1,000.00'); await d.getByLabel(/^As of/).fill('2026-12-01'); await d.getByRole('button', { name: 'Add account' }).click(); await d.waitFor({ state: 'detached' });
+  await tap(p, 'Add an account'); await d.getByLabel('Name', { exact: true }).fill('Old jar'); await d.locator('[name=kind]').selectOption('cash'); await d.getByLabel(/^Balance now/).fill('25'); await d.getByRole('button', { name: 'Add account' }).click(); await d.waitFor({ state: 'detached' });
+  eq((await state(p)).net, 102500);
+});
+await t('a file is imported: repeats kept, pending skipped, then undone and brought in again', async () => {
+  const bring = async () => { await go(p, 'import'); await upload(p, () => tap(p, 'Choose a file'), 'bank.csv', CSV); await p.waitForTimeout(200); if (await p.locator('main [name=acct]').inputValue() === '') await p.locator('main [name=acct]').selectOption({ label: 'Family checking' }); await p.waitForTimeout(100); };
+  await bring(); ok(/1\s+pending, skipped/.test(await main(p))); await tap(p, 'Add 4'); await p.waitForTimeout(200); eq((await state(p)).txns, 4); eq((await state(p)).net, 102500 + 150000 - 8110);
+  await p.locator('.toast button').click(); await p.waitForTimeout(200); eq((await state(p)).txns, 0);
+  await bring(); await tap(p, 'Add 4'); await p.waitForTimeout(200); eq((await state(p)).txns, 4); await bring(); ok((await main(p)).includes('Nothing new to add')); await tap(p, 'Cancel');
+});
+await t('a category sticks and can become a rule', async () => {
+  await go(p, 'activity'); await p.locator('main select').filter({ has: p.locator('option:checked', { hasText: 'Needs a category' }) }).first().selectOption({ label: 'Groceries' }); await p.waitForTimeout(200);
+  eq(await p.evaluate(async () => { const { db } = await import('./js/state.js'); return db.h.txns.filter(x => x.cat === 'c-groceries').length; }), 1);
+});
+await t('a transaction is split', async () => {
+  await go(p, 'activity'); await p.getByRole('button', { name: /PLANTED MERCHANT/ }).first().click(); await p.locator('dialog').getByRole('button', { name: /Split/ }).click(); await p.waitForTimeout(100);
+  const d = p.locator('dialog'); const s = d.locator('select'), m = d.locator('input.money'); await s.nth(0).selectOption({ label: 'Groceries' }); await m.nth(0).fill('30.00'); await s.nth(1).selectOption({ label: 'Clothing' }); await m.nth(1).fill('11.10'); await d.getByRole('button', { name: /^Save/ }).click(); await p.waitForTimeout(200);
+  eq(await p.evaluate(async () => { const { db } = await import('./js/state.js'); return db.h.txns.find(x => /PLANTED/.test(x.desc)).parts.map(x => x.amt); }), [-3000, -1110]);
+});
+await t('what is stored cannot be read', async () => {
+  const raw = await p.evaluate(() => new Promise(r => { const o = indexedDB.open('appaday-234'); o.onsuccess = async () => { const out = []; for (const s of o.result.objectStoreNames) out.push(...await new Promise(g => { const q = o.result.transaction(s).objectStore(s).getAll(); q.onsuccess = () => g(q.result); })); const text = x => (x instanceof ArrayBuffer ? new TextDecoder('latin1').decode(x) : ArrayBuffer.isView(x) ? new TextDecoder('latin1').decode(x) : x && typeof x === 'object' ? Object.values(x).map(text).join(' ') : String(x)); r(out.map(text).join(' ') + JSON.stringify(localStorage) + JSON.stringify(sessionStorage)); }; }));
+  ok(raw.length > 500); for (const w of ['PLANTED', 'Family checking', 'Test house', PASS]) ok(!raw.includes(w), w);
+});
+let backup;
+await t('a backup is saved, a wrong passphrase is refused, the right one opens', async () => {
+  await go(p, 'backup'); const [d] = await Promise.all([p.waitForEvent('download'), p.locator('main button').filter({ hasText: /backup/i }).first().click()]); backup = fs.readFileSync(await d.path(), 'utf8'); ok(JSON.parse(backup).records.length > 40);
+  await p.reload(); await p.waitForSelector('h1'); ok((await main(p)).includes('locked')); await p.getByLabel('Passphrase').fill('wrong wrong wrong'); await tap(p, 'Unlock'); await p.waitForSelector('.error:not([hidden])');
+  await p.getByLabel('Passphrase').fill(PASS); await tap(p, 'Unlock'); await p.waitForSelector('.nav'); eq((await state(p)).txns, 4);
+});
+await t('a second tab is told the first has it', async () => { const q = await p.context().newPage(); await q.goto(URL_); await q.waitForSelector('h1'); ok((await q.locator('main').innerText()).includes('another tab')); await q.close(); });
+await t('a backup opens on a new device with the same net worth', async () => {
+  const want = await state(p), q = await open(); await upload(q, () => tap(q, /Restore a backup/), 'b.json', backup); await q.getByLabel('Choose a passphrase').fill(PASS); await q.getByLabel('Type it again').fill(PASS); await tap(q, 'Restore'); await q.waitForSelector('.nav'); eq(await state(q), want); await q.context().close();
+});
+await t('a new plan version leaves earlier months as they were', async () => {
+  const make = async (start, income) => { const d = p.locator('dialog'); await d.getByLabel('Starts on').fill(start); await d.getByLabel(/^Yearly take-home/).fill(income); await d.getByRole('button', { name: 'Continue' }).click(); await d.waitFor({ state: 'detached' }); };
+  await go(p, 'plan'); await tap(p, 'Make a plan'); await make('2026-01-01', '60,000'); await tap(p, 'New version'); await make('2027-01-01', '72,000');
+  eq(await p.evaluate(async () => { const { db } = await import('./js/state.js'); return db.h.plans.map(x => [x.start, x.income]).sort(); }), [['2026-01-01', 6000000], ['2027-01-01', 7200000]]);
+});
+await t('the financial statement keeps no Social Security number', async () => {
+  await go(p, 'statement'); await p.getByLabel(/Social Security/).first().fill('078-05-1120'); await go(p, 'home'); await go(p, 'statement'); eq(await p.getByLabel(/Social Security/).first().inputValue(), '');
+  const all = await p.evaluate(async () => { const { db } = await import('./js/state.js'); return JSON.stringify(db.all) + JSON.stringify(localStorage) + location.href; }); ok(!all.includes('078-05-1120') && !all.includes('078051120'));
+});
+});
+
+// ---------- moving in ----------
+await part('move', async () => {
+const day = d => Date.parse(d) / 864e5 + 25569, HEAD = ['Date', 'Check', 'Description', 'Debit', 'Credit', 'Balance', 'Category', 'Account', 'Notes'];
+const tx = [['This year'], HEAD, [day('2026-12-20'), '', 'MARKET', 80, '', '', 'Groceries', 'Plains Bank', ''], [day('2026-12-18'), '', 'BIG STORE', 100, '', '', 'SPLIT', 'Big Card', ''], [day('2026-12-18'), '', 'BIG STORE', 60, '', '', 'Groceries', 'Big Card', 'Split allocation'], [day('2026-12-18'), '', 'BIG STORE', 40, '', '', 'Coats', 'Big Card', 'Split allocation'], [day('2026-12-15'), '', 'PAYROLL', '', 2000, '', 'Salary', 'Plains Bank', '']];
+const sheets = extra => [{ name: 'Tx', rows: [...tx, ...(extra || [])] }, { name: 'Accounts', rows: [['Balances (12/21/2026)'], ['Account', 'Balance'], ['Plains Checking (.03%)', 2920], ['Rainy Day -4821 (4.00% APY)', 500], ['Big Card CC', 100], ['Total', 3320]] }, { name: 'Plan', rows: [['Budget Plan'], ['Effective Date', '', '', day('2026-01-01')], ['Annual Income', '', '', 36500], ['Subcategory', 'Rollup Category', 'Type', 'Version 1'], ['Rent', 'Housing', 'Committed', 900], ['Groceries', 'Food', 'Discretionary', 0.1], ['Coats', 'Wear', 'Discretionary', 0.02]] }, { name: 'Private', rows: [['Social Security', '078-05-1120']] }];
+const book = async extra => Buffer.from(await writeWorkbook(sheets(extra)).arrayBuffer());
+const m = await open({ width: 1280 });
+await t('a spreadsheet moves in without a map', async () => {
+  await tap(m, /Start my own/); await m.getByLabel('Choose a passphrase').fill(PASS); await m.getByLabel('Type it again').fill(PASS); await tap(m, 'Create it'); await m.waitForSelector('.nav');
+  await go(m, 'movein'); const b = await book(); await upload(m, () => tap(m, 'Choose a file'), 'budget.xlsx', b); await m.waitForSelector('text=budget.xlsx'); await tap(m, 'Next'); await m.waitForSelector('text=What each tab holds');
+  eq(await m.locator('main li select[aria-label^="What Tx"]').inputValue(), 'txn'); eq(await m.getByLabel('What Private holds').inputValue(), ''); for (const width of [375, 1280]) { await m.setViewportSize({ width, height: 800 }); eq(await m.evaluate(() => [...document.querySelectorAll('.row .l')].filter(e => e.getBoundingClientRect().width < 110).length + Math.max(0, document.documentElement.scrollWidth - innerWidth)), 0); } await tap(m, 'Next'); await m.waitForSelector('text=What each account is');
+  await m.getByLabel('What Plains Checking is').selectOption({ label: 'Plains Bank' }, { timeout: 800 }).catch(() => m.getByLabel('What Plains Bank is').selectOption({ label: 'Plains Checking' })); await m.waitForTimeout(80);
+  await m.getByLabel('What Big Card CC is').selectOption({ label: 'Big Card' }); await m.waitForTimeout(80); await tap(m, 'Next'); await m.waitForSelector('text=What will be added'); ok((await main(m)).includes('3 transactions')); await tap(m, 'Move it in'); await m.waitForTimeout(400);
+  const s = await state(m); eq([s.txns, s.net], [3, 292000 + 50000 - 10000]); ok(!s.accts.some(a => /\d/.test(a)));
+  ok(!await m.evaluate(async () => { const { db } = await import('./js/state.js'); return JSON.stringify(db.all).includes('078-05'); }));
+});
+await t('a fresh copy is compared and caught up', async () => {
+  await go(m, 'compare'); const b = await book([[day('2026-12-21'), '', 'LATE ONE', 7, '', '', 'Groceries', 'Plains Bank', '']]); await upload(m, () => tap(m, 'Choose a file'), 'later.xlsx', b); await m.waitForSelector('text=Only in the spreadsheet (1)');
+  await tap(m, 'Catch up from the spreadsheet'); await m.locator('dialog').getByRole('button', { name: 'Add 1' }).click(); await m.waitForTimeout(300); eq((await state(m)).txns, 4); ok(!(await main(m)).includes('Only in the spreadsheet'));
+});
+});
+
+// ---------- the tour and every screen on the sample ----------
+await part('sample', async () => {
+const SCREENS = 'home activity budget plan accounts balances more review rules flags bills goals debt reports payroll notes statement settings people categories sharing email backup setup import movein compare'.split(' ');
+const sweep = async (width, scheme) => {
+  const q = await open({ width, scheme, url: '?sample=1' });
+  for (const r of SCREENS) {
+    await go(q, r);
+    const bad = await q.evaluate(() => { const list = [...document.querySelectorAll('button,a,select,input,summary')].filter(e => { const b = e.getBoundingClientRect(); return b.width && !e.classList.contains('sr') && e.type !== 'checkbox' && b.height < 43.5 && !e.closest('p'); }); const thin = [...document.querySelectorAll('.row .l')].filter(e => e.innerText.length > 6 && e.getBoundingClientRect().width < 110 && e.getBoundingClientRect().width > 0).map(e => e.innerText.slice(0, 30)); return { thin, over: document.documentElement.scrollWidth - innerWidth, small: list.slice(0, 3).map(e => e.outerHTML.slice(0, 80)), text: document.querySelector('main').innerText.length, h1: document.querySelectorAll('main h1').length }; });
+    eq({ r, over: bad.over, small: bad.small, h1: bad.h1 }, { r, over: 0, small: [], h1: 1 }); ok(bad.text > 60, r + ' is nearly empty'); eq(bad.thin, []);
+  }
+  await q.context().close();
+};
+await t('every screen fits, has a heading and full-size targets, at two widths in light and dark', () => Promise.all([sweep(375, 'light'), sweep(375, 'dark'), sweep(1280, 'light'), sweep(1280, 'dark')]));
+await t('the tour runs to the end with no account, and leaves nothing behind', async () => {
+  const q = await open(); await tap(q, /Take the tour/); await q.waitForSelector('.tour');
+  for (let i = 1; i < 13; i++) { ok((await q.locator('.tour').innerText()).includes(`${i} of 13`)); await q.locator('.tour').getByRole('button', { name: 'Next' }).click(); await q.waitForTimeout(80); }
+  await q.locator('.tour').getByRole('button', { name: 'Start my own' }).click(); await q.waitForTimeout(100); ok((await main(q)).includes('Start your household')); eq(await q.evaluate(() => new Promise(r => { const o = indexedDB.open('appaday-234'); o.onsuccess = async () => { let n = 0; for (const s of o.result.objectStoreNames) n += await new Promise(g => { const c = o.result.transaction(s).objectStore(s).count(); c.onsuccess = () => g(c.result); }); r(n); }; })), 0); await q.context().close();
+});
+await t('the keyboard can open, change and close a form', async () => {
+  const q = await open({ width: 1280, url: '?sample=1' }); await go(q, 'goals'); await q.getByRole('button', { name: 'Add a goal' }).focus(); await q.keyboard.press('Enter'); await q.waitForSelector('dialog'); await q.keyboard.press('Escape'); await q.waitForTimeout(80); eq(await q.locator('dialog').count(), 0); await q.context().close();
+});
+});
+
+await part('speed', async () => {
+await t('50,000 transactions open and search quickly', async () => {
+  const q0 = await open({ url: '?sample=1' }), copy = await q0.evaluate(async () => { const { db } = await import('./js/state.js'), { copyOf } = await import('./js/data/worker.js'); return copyOf(db); }); await q0.context().close();
+  const acct = copy.records.find(r => r.t === 'acct').id, big = { ...copy, records: copy.records.concat(Array.from({ length: 50000 }, (_, i) => ({ id: 'b' + i, t: 'txn', del: false, date: new Date(Date.UTC(2010, 0, 1) + (i % 6200) * 864e5).toISOString().slice(0, 10), desc: 'SHOP ' + i % 900, raw: 'SHOP', amt: -(100 + i % 9000), acct, cat: 'c-groceries', seq: i }))) };
+  const q = await open(); await upload(q, () => tap(q, /Restore a backup/), 'b.json', JSON.stringify(big)); await q.getByLabel('Choose a passphrase').fill(PASS); await q.getByLabel('Type it again').fill(PASS); await tap(q, 'Restore'); await q.waitForSelector('.nav', { timeout: 60000 }); await q.waitForTimeout(500); await q.reload(); await q.waitForSelector('h1'); await q.getByLabel('Passphrase').fill(PASS);
+  const t0 = Date.now(); await tap(q, 'Unlock'); await q.waitForSelector('.nav', { timeout: 60000 }); const opened = Date.now() - t0; await go(q, 'activity');
+  const took = await q.evaluate(async () => { const { search } = await import('./js/ui/activity.js'), a = performance.now(); search((await import('./js/state.js')).db.h, { q: 'shop 512' }); return performance.now() - a; }); console.log(`  50,000 rows: unlocked in ${opened} ms, search ${Math.round(took)} ms`); ok(took < 200, 'search ' + took); ok(opened < 4000, 'open ' + opened); await q.context().close();
+});
+});
+// ---------- sharing, and the email script ----------
+// A pretend Firebase project: sign-in, tokens and Firestore, with the same decision the published rules make.
+function pretendProject() {
+  const docs = new Map(), state = { list: null, open: false, who: '', down: false, writes: 0, n: 0 }, json = (status, body) => ({ status, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(body) });
+  const APP = 'export const initializeApp = c => c, deleteApp = async () => {};', AUTH = () => `export const inMemoryPersistence = 1, browserPopupRedirectResolver = 1, initializeAuth = () => ({}); export class GoogleAuthProvider { setCustomParameters() {} } export const signInWithPopup = async () => { const w = await window.whoSigns(); return { user: { refreshToken: 'r:' + w, email: w, getIdToken: async () => 'id:' + w } }; };`;
+  const cloud = (u, q) => {
+    if (u.hostname === 'www.gstatic.com') return { status: 200, contentType: 'text/javascript', headers: { 'access-control-allow-origin': '*' }, body: /auth/.test(u.pathname) ? AUTH() : APP };
+    if (u.hostname === 'securetoken.googleapis.com') { const r = new URLSearchParams(q.postData()).get('refresh_token'); return json(200, { id_token: r.replace('r:', 'id:'), refresh_token: r, expires_in: '3600' }); }
+    if (u.hostname !== 'firestore.googleapis.com') return null;
+    if (q.method() === 'OPTIONS') return { status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' } };
+    if (state.down) return json(503, { error: { message: 'down' } });
+    const email = (q.headers().authorization || '').replace('Bearer id:', ''); if (!state.open && !(state.list || []).includes(email)) return json(403, { error: { message: 'refused' } });
+    const b = JSON.parse(q.postData());
+    if (b.writes) { for (const w of b.writes) { const d = docs.get(w.update.name) || {}; for (const k of w.updateMask.fieldPaths) if (k in w.update.fields) d[k] = w.update.fields[k]; else delete d[k]; d.at = { timestampValue: new Date(Date.now() + ++state.n / 1e3).toISOString() }; docs.set(w.update.name, d); state.writes++; } return json(200, {}); }
+    const s = b.structuredQuery, from = s.where && s.where.fieldFilter.value.timestampValue, key = ([name, d]) => d.at.timestampValue + name; let list = [...docs].filter(([, d]) => !from || d.at.timestampValue > from).sort((x, y) => (key(x) < key(y) ? -1 : 1));
+    if (s.startAt) { const [at, name] = s.startAt.values; list = list.filter(x => key(x) > at.timestampValue + name.referenceValue); }
+    return json(200, list.slice(0, s.limit || 1000).map(([name, fields]) => ({ document: { name, fields } })));
+  };
+  return { cloud, state, docs };
+}
+await part('link', async () => {
+const fire = pretendProject(), google = fakeGoogle({ now: new Date().toISOString() }); google.G.setup(); let who = 'pat@example.com';
+const cloud = (u, q) => (u.hostname === 'script.google.com' ? { status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(google.post(q.postData())) } : fire.cloud(u, q));
+const a = await open({ cloud }), sync = p => p.evaluate(async () => { const s = await import('./js/state.js'); await s.sync.run(); }), said = async (p, text) => { await p.waitForFunction(x => document.querySelector('main').innerText.includes(x), text); };
+await a.exposeFunction('whoSigns', () => who); let invite;
+const row = (p, name) => p.locator('main li.row').filter({ hasText: name }).getByRole('button');
+await t('sharing starts only after a stranger is refused and you are let in', async () => {
+  await tap(a, /Start my own/); await a.getByLabel('Choose a passphrase').fill(PASS); await a.getByLabel('Type it again').fill(PASS); await tap(a, 'Create it'); await a.waitForSelector('.nav');
+  await go(a, 'sharing'); await a.getByLabel('Firebase settings block').fill('const firebaseConfig = { apiKey: "k", authDomain: "x.firebaseapp.com" };'); await tap(a, 'Use these settings'); await said(a, 'missing the apiKey');
+  await a.getByLabel('Firebase settings block').fill('const firebaseConfig = {\n apiKey: "k",\n authDomain: "our-house.firebaseapp.com",\n projectId: "our-house"\n};'); await tap(a, 'Use these settings'); await said(a, 'Connected to our-house');
+  await a.getByLabel(/^Approved addresses/).fill('Pat@Example.com\nsam@example.com'); await tap(a, 'Save the list'); await said(a, "'pat@example.com', 'sam@example.com'".replace(/'/g, (await a.locator('main pre').innerText()).includes('"pat@') ? '"' : "'"));
+  fire.state.open = true; await row(a, 'Nobody signed in').click(); await said(a, 'could open the database'); fire.state.open = false; fire.state.list = ['pat@example.com', 'sam@example.com'];
+  await row(a, 'Nobody signed in').click(); await said(a, 'was refused.'); ok(await a.getByRole('button', { name: 'Start sharing' }).isDisabled());
+  await row(a, 'not on the list').click(); await said(a, 'choose an account that is not'); who = 'nosy@example.com'; await row(a, 'not on the list').click(); await said(a, 'Refused. nosy@example.com');
+  await row(a, 'You').first().click(); await said(a, 'nosy@example.com is not on the approved list'); who = 'pat@example.com'; await row(a, 'You').first().click(); await said(a, 'pat@example.com can open the household');
+  eq(fire.docs.size, 0); await tap(a, 'Start sharing'); await said(a, 'Invite someone'); await sync(a); ok(fire.docs.size > 40, String(fire.docs.size));
+  invite = await a.evaluate(async () => (await import('./js/ui/sharing.js')).inviteLink((await import('./js/state.js')).db.secret('share').config));
+});
+let b;
+await t('someone not on the list cannot join, and someone on it gets the whole household', async () => {
+  b = await open({ cloud, url: '#' + invite.split('#')[1] }); let she = 'nosy@example.com'; await b.exposeFunction('whoSigns', () => she); await b.getByLabel('Choose a passphrase').fill(PASS); await b.getByLabel('Type it again').fill(PASS); await tap(b, 'Sign in with Google'); await said(b, 'nosy@example.com is not on the approved list');
+  she = 'sam@example.com'; await tap(b, 'Sign in with Google'); await b.waitForSelector('.nav'); await sync(b); eq((await state(b)).cats, (await state(a)).cats);
+});
+const save = (p, id, set) => p.evaluate(async ([i, s]) => { const { db } = await import('./js/state.js'); await db.save([{ id: i, set: s }]); }, [id, set]), rec = (p, id) => p.evaluate(async i => { const { db } = await import('./js/state.js'); const r = db.get(i); return [r.desc, r.cat, r.note]; }, id);
+await t('two people changing one purchase both keep their work, even after being offline', async () => {
+  await save(a, 'x1', { t: 'txn', del: false, date: '2026-12-01', desc: 'SHOP', amt: -500, acct: 'none', cat: '', note: '', seq: 1 }); await sync(a); await sync(b); eq(await rec(b, 'x1'), ['SHOP', '', '']);
+  fire.state.down = true; await save(a, 'x1', { cat: 'c-groceries' }); await save(b, 'x1', { note: 'for Sunday' }); await sync(a).catch(() => {}); await sync(b).catch(() => {}); fire.state.down = false;
+  await sync(a); await sync(b); await sync(a); eq(await rec(a, 'x1'), ['SHOP', 'c-groceries', 'for Sunday']); eq(await rec(b, 'x1'), ['SHOP', 'c-groceries', 'for Sunday']);
+});
+await t('the email script connects, starts in trial, and its backup can be restored', async () => {
+  await go(a, 'email'); await a.getByLabel('The web app link').fill('https://script.google.com/macros/s/abc/exec'); await a.getByLabel(/^The passphrase/).fill('wrong'); await tap(a, 'Connect'); await a.waitForSelector('.toast'); ok(!google.P.LATEST_AT);
+  await a.waitForTimeout(100); await a.getByLabel('The web app link').fill('https://script.google.com/macros/s/abc/exec'); await a.getByLabel(/^The passphrase/).fill(google.P.PASSPHRASE); await tap(a, 'Connect'); await said(a, 'Backups in your Drive'); eq(google.names().length, 2);
+  await a.waitForTimeout(100); await tap(a, 'Send me a test now'); await a.waitForFunction(() => /Sent to owner@example.com/.test(document.body.innerText)); eq(google.mails.map(m => m.to), ['owner@example.com']); ok(![...google.files.values()].some(f => f.text.includes(google.P.PASSPHRASE)));
+  await tap(a, 'Restore one of these'); await a.waitForSelector('dialog li'); await a.locator('dialog li button').first().click(); await a.locator('dialog').getByRole('button', { name: 'Restore' }).click(); await a.waitForTimeout(400); eq((await state(a)).txns, 1);
+});
+problems.splice(0, problems.length, ...problems.filter(x => !/status of (403|503)/.test(x))); // the refusals above are the point
+});
+eq(problems, []); eq(outside, []);
+await browser.close(); server.close();
+done('browser' + (PART && ', ' + PART));

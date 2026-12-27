@@ -1,0 +1,105 @@
+import { ask, btn, crumbs, dialog, editor, field, go, h, head, linkBtn, panel, row, rows, openRow, seg, toast } from './parts.js';
+import { lineChart } from './charts.js';
+import { db, bal, today, view } from '../state.js';
+import { add } from '../data/db.js';
+import { KINDS, kindDefaults } from '../data/starter.js';
+import { change, toCents, usd } from '../core/money.js';
+import { addDays, fullDate, shortDate } from '../core/dates.js';
+import { milestoneDate, netSeries } from '../core/balances.js';
+
+const pct = x => (x === null ? '' : `${Math.abs(x * 100).toFixed(1)}%`);
+// "Up $120 (1.4%)". For something owed, going up is said the same way; the word owed is beside it.
+export const moved = (now, was) => (was === null || now === was ? 'No change' : `${now > was ? 'Up' : 'Down'} ${usd(Math.abs(now - was), true)}${change(now, was) === null ? '' : ` (${pct(change(now, was))})`}`);
+const PLURAL = { checking: 'Checking', savings: 'Savings', cash: 'Cash', card: 'Credit cards', loan: 'Loans and mortgages', investment: 'Investments', retirement: 'Retirement', health: 'Health accounts', property: 'Property', vehicle: 'Vehicles', other: 'Other' };
+
+export function accounts() {
+  const H = db.h, B = bal(), d = today(), since = view.since || addDays(d, -30), open = H.accts.filter(a => !a.closed || a.closed > d), closed = H.accts.filter(a => !open.includes(a)), range = view.range || 'year';
+  if (!H.accts.length) return h('div', null, head('Accounts'), panel('Add your first account', 'Start with checking. Add savings, cards, loans and the house when you are ready; net worth counts everything you add.', h('div', { class: 'btns' }, btn('Add an account', () => editAcct(null), 'main'))));
+  const now = B.net(d), was = B.net(since), groups = {};
+  open.forEach(a => { const g = a.group || PLURAL[a.kind] || 'Other'; (groups[g] = groups[g] || []).push(a); });
+  const series = netSeries(H, B, range === 'all' ? '1990-01-01' : addDays(d, range === 'year' ? -365 : -90), d).map(p => ({ date: p.date, v: p.net })), year = range === 'all' ? series : null;
+  const goals = (H.set.milestones || []).filter(m => now && m > now.net), trend = goals.length ? netSeries(H, B, addDays(d, -365), d) : [];
+  return h('div', null, head('Accounts', go('Balances', '#/balances', 'main small'), btn('Add', () => editAcct(null), 'small', { 'aria-label': 'Add an account' })),
+    h('section', { class: 'panel' }, h('p', { class: 'soft' }, 'Net worth'), h('h2', { style: 'font-size:30px;margin:0' }, now ? usd(now.net, true) : 'No balances yet'), now && h('p', { class: 'soft' }, `${usd(now.assets, true)} owned, ${usd(now.debts, true)} owed. ${was ? `${moved(now.net, was.net)} since ${shortDate(since)}.` : ''}`),
+      h('div', { class: 'gap' }, seg('Chart range', { quarter: '90 days', year: '12 months', all: 'All' }, range, k => { view.range = k; view.redraw(); }), h('div', { class: 'gap' }, lineChart(year || series, { label: 'Net worth' })))),
+    h('section', { class: 'panel' }, h('div', { class: 'title' }, h('h2', null, 'Balances'), h('label', { class: 'soft' }, 'Compare with ', h('input', { type: 'date', value: since, max: d, style: 'width:auto;min-height:44px', onchange: e => { view.since = e.target.value || null; view.redraw(); } }))),
+      Object.entries(groups).map(([name, list]) => h('div', { class: 'gap' }, h('h3', null, name), rows(list.map(a => { const v = B.on(a.id, d), e = B.basis(a.id, d); return h('li', null, h('a', { class: 'row', href: '#/account?id=' + encodeURIComponent(a.id) }, h('span', { class: 'l' }, a.name + (a.owed ? ' (owed)' : ''), h('span', { class: 'soft' }, [v !== null && moved(v, B.on(a.id, since)), a.live ? 'moves with imports' : e && `as of ${shortDate(e.date)}`, a.skip && 'not in net worth'].filter(Boolean).join(', '))), h('span', { class: 'r' }, v === null ? h('span', { class: 'soft' }, 'No balance') : usd(v)))); }), list.length > 1 && h('li', { class: 'row total' }, h('span', { class: 'l' }, 'Total'), h('span', { class: 'r' }, usd(list.reduce((s, a) => s + (B.on(a.id, d) || 0) * (a.owed && !list.every(x => x.owed) ? -1 : 1), 0)))))))),
+    h('section', { class: 'panel' }, rows(h('li', { class: 'row total', style: 'border:0' }, h('span', { class: 'l' }, 'Quick cash', h('span', { class: 'soft', style: 'font-weight:400' }, 'Accounts marked as easy to reach')), h('span', { class: 'r' }, usd(B.quick(d)))))),
+    panel('Milestones', 'The day each one arrives if the last 12 months\' trend holds.', rows(goals.map(m => { const at = milestoneDate(trend, m, d); return row(usd(m, true), at ? fullDate(at) : h('span', { class: 'soft' }, 'No clear trend yet')); })), h('div', { class: 'btns' }, btn('Change milestones', milestones, 'small'))),
+    closed.length > 0 && h('section', { class: 'panel' }, h('details', null, h('summary', null, `Closed accounts (${closed.length})`), rows(closed.map(a => h('li', null, h('a', { class: 'row', href: '#/account?id=' + encodeURIComponent(a.id) }, h('span', { class: 'l' }, a.name), h('span', { class: 'r soft' }, `Closed ${fullDate(a.closed)}`))))))));
+}
+function milestones() {
+  editor('Net worth milestones', [{ k: 'list', label: 'Amounts, one on each line', type: 'area' }], { list: (db.h.set.milestones || []).map(m => usd(m, true)).join('\n') }, async v => {
+    const list = v.list.split('\n').filter(s => s.trim()).map(toCents);
+    if (list.some(x => x === null || x <= 0)) return 'Each line should be one amount, like 250,000.';
+    await db.save([{ id: 'set', set: { milestones: list.sort((a, b) => a - b) } }], 'Milestones changed');
+  });
+}
+
+// ---------- add, change, close, delete ----------
+export function editAcct(a) {
+  const H = db.h, d = today(), base = a ? { ...a, counts: !a.skip } : { kind: 'checking', ...kindDefaults('checking'), counts: true, date: d };
+  const fields = [{ k: 'name', label: 'Name', required: true, props: { placeholder: 'Family checking' }, hint: 'Leave out account numbers.' }, { k: 'kind', label: 'Type', type: 'select', options: KINDS },
+    H.people.length > 0 && { k: 'person', label: 'Whose is it?', type: 'select', options: [['', 'Shared'], ...H.people.map(p => [p.id, p.name])] },
+    !a && { k: 'open', label: 'Balance now', type: 'money', negative: true, hint: 'For a card or loan, type what you owe as a plain number.' }, !a && { k: 'date', label: 'As of', type: 'date', required: true, hint: 'The end of this day. To import older transactions, use a date and balance from an old statement.' },
+    { k: 'owed', label: 'This is money we owe', type: 'check' }, { k: 'live', label: 'Update it from imported transactions', type: 'check', hint: 'For accounts whose bank files you import. Others are typed on one quick screen.' }, { k: 'quick', label: 'Count it as quick cash', type: 'check' }, { k: 'counts', label: 'Count it toward net worth', type: 'check' },
+    { k: 'rate', label: 'Interest rate (% a year)', type: 'percent', show: v => v.owed }, { k: 'payment', label: 'Monthly payment', type: 'money', show: v => v.owed }, { k: 'limit', label: 'Credit limit', type: 'money', show: v => v.owed && v.kind === 'card' },
+    { k: 'group', label: 'Heading to list it under', hint: 'Leave empty to use the account type.' }].filter(Boolean);
+  const box = editor(a ? 'Edit account' : 'Add an account', fields, base, async v => {
+    const { open, date, counts, ...set } = v; set.skip = !counts;
+    if (H.accts.some(x => x !== a && !x.closed && x.name.toLowerCase() === v.name.toLowerCase())) return 'Another account already has that name.';
+    if (a) { await db.save([{ id: a.id, set }], 'Account changed'); toast('Saved', 'Undo', () => db.undo()); return; }
+    const rec = add('acct', { ...set, order: H.accts.length });
+    await db.save([rec, ...(open !== null && open !== undefined ? [add('bal', { acct: rec.id, date, cents: open })] : [])], 'Account added'); toast(`${v.name} added`);
+  }, { save: a ? 'Save' : 'Add account' });
+  // Picking a type sets the usual switches for it, which can still be changed.
+  const f = box.box.querySelector('form').elements;
+  f.kind.addEventListener('change', () => { const k = kindDefaults(f.kind.value); for (const n in k) if (f[n].checked !== k[n]) f[n].click(); });
+}
+function closeAcct(a) {
+  editor('Close this account?', [{ k: 'closed', label: 'Closed on', type: 'date', required: true }], { closed: today() }, async v => { await db.save([{ id: a.id, set: v }], 'Account closed'); toast(`${a.name} closed`, 'Undo', () => db.undo()); location.hash = '#/accounts'; },
+    { save: 'Close account', intro: 'It leaves the entry screens and stops counting from that day. Its transactions and past net worth stay.' });
+}
+function deleteAcct(a) {
+  const used = db.h.txns.filter(t => t.acct === a.id).length;
+  if (used) { ask('This account has transactions', `${a.name} has ${used.toLocaleString('en-US')} transactions, so deleting it would break past months. Closing it hides it and keeps the history.`, 'Close it instead', () => closeAcct(a)); return; }
+  ask(`Delete ${a.name}?`, 'It has no transactions. Its typed balances go with it, and past net worth changes to match.', 'Delete', async () => { await db.save([{ id: a.id, set: { del: true } }, ...db.h.bals.filter(b => b.acct === a.id).map(b => ({ id: b.id, set: { del: true } }))], 'Account deleted'); location.hash = '#/accounts'; toast('Account deleted', 'Undo', () => db.undo()); }, true);
+}
+const editBal = (a, b) => editor(b ? 'Change this balance' : 'Add a balance', [{ k: 'date', label: 'At the end of', type: 'date', required: true, props: { max: today() } }, { k: 'cents', label: a.owed ? 'Amount owed' : 'Balance', type: 'money', negative: true, required: true }], b || { date: today() }, async v => {
+  const same = db.h.bals.find(x => x.acct === a.id && x.date === v.date && x !== b);
+  await db.save(same && !b ? [{ id: same.id, set: v }] : [b ? { id: b.id, set: v } : add('bal', { acct: a.id, ...v }), ...(same ? [{ id: same.id, set: { del: true } }] : [])], 'Balance saved');
+}, { remove: b && (() => db.save([{ id: b.id, set: { del: true } }], 'Balance deleted')) });
+
+export function account(args) {
+  const H = db.h, a = H.acct[args.id], B = bal(), d = today();
+  if (!a) return h('div', null, crumbs('Accounts', '#/accounts'), head('That account is gone'));
+  const v = B.on(a.id, d), pts = []; for (let i = 364; i >= 0; i--) { const x = addDays(d, -i), y = a.closed && x >= a.closed ? null : B.on(a.id, x); if (y !== null) pts.push({ date: x, v: y }); }
+  const mine = H.bals.filter(b => b.acct === a.id).sort((x, y) => (x.date < y.date ? 1 : -1)), basis = B.basis(a.id, d), used = H.txns.filter(t => t.acct === a.id).length;
+  return h('div', null, crumbs('Accounts', '#/accounts'), head(a.name, btn('Edit', () => editAcct(a), 'small')),
+    h('section', { class: 'panel' }, h('p', { class: 'soft' }, [KINDS[a.kind], a.owed && 'owed', a.rate && `${a.rate}%`, a.limit && `limit ${usd(a.limit, true)}`].filter(Boolean).join(', ')), h('h2', { style: 'font-size:30px;margin:0' }, v === null ? 'No balance yet' : usd(v)), basis && h('p', { class: 'soft' }, a.live ? `Worked out from ${basis.bank ? 'the bank\'s own running balance' : 'the balance typed'} on ${fullDate(basis.date)} and the transactions since.` : `Typed for ${fullDate(basis.date)}.`), h('div', { class: 'gap' }, lineChart(pts, { label: a.name + ' over 12 months', zero: a.live && !a.owed })),
+      h('div', { class: 'btns' }, used > 0 && go(`See ${used.toLocaleString('en-US')} transactions`, '#/activity?acct=' + encodeURIComponent(a.id)), a.live && go('Import a file', '#/import?acct=' + encodeURIComponent(a.id)))),
+    h('section', { class: 'panel' }, h('div', { class: 'title' }, h('h2', null, 'Typed balances'), linkBtn('Add one', () => editBal(a, null))), mine.length ? rows(mine.slice(0, view.allBal ? 1e6 : 12).map(b => openRow(fullDate(b.date), usd(b.cents), null, () => editBal(a, b)))) : h('p', { class: 'soft' }, 'None yet.'), mine.length > 12 && !view.allBal && linkBtn(`Show all ${mine.length}`, () => { view.allBal = true; view.redraw(); })),
+    panel('Close or delete', 'Close an account you no longer have: its history stays. Delete is for one added by mistake.', h('div', { class: 'btns' }, a.closed ? btn('Open it again', () => db.save([{ id: a.id, set: { closed: null } }], 'Account reopened')) : btn('Close account', () => closeAcct(a)), btn('Delete', () => deleteAcct(a), 'danger'))));
+}
+
+// ---------- one screen for every typed balance ----------
+export function quickEntry() {
+  const H = db.h, B = bal(), d = today(), date = view.entryDate || d, list = H.accts.filter(a => !a.closed && (!a.live || view.entryLive)), fresh = {};
+  const typed = {}; H.bals.forEach(b => { if (b.date === date) typed[b.acct] = b; });
+  const save = async () => {
+    const bad = list.find(a => fresh[a.id] !== undefined && fresh[a.id].trim() && toCents(fresh[a.id]) === null);
+    if (bad) { toast(`${bad.name} should be an amount, like 1,234.50.`); return; }
+    const changes = list.filter(a => fresh[a.id] !== undefined && fresh[a.id].trim()).map(a => { const cents = toCents(fresh[a.id]); return typed[a.id] ? { id: typed[a.id].id, set: { cents } } : add('bal', { acct: a.id, date, cents }); });
+    if (!changes.length) { toast('Type at least one balance first.'); return; }
+    await db.save(changes, 'Balances saved'); toast(`${changes.length} saved`, 'Undo', () => db.undo()); location.hash = '#/accounts';
+  };
+  const inputs = [], line = a => {
+    const last = B.basis(a.id, date), v = B.on(a.id, date), diff = h('span', { class: 'soft' }, last ? `Last ${usd(v)}, ${shortDate(last.date)}` : 'No balance yet');
+    const el = h('input', { type: 'text', inputmode: 'decimal', enterkeyhint: 'next', class: 'money', style: 'width:140px', autocomplete: 'off', 'aria-label': `${a.name}${a.owed ? ', amount owed' : ''}`, oninput: () => { fresh[a.id] = el.value; const c = toCents(el.value); diff.textContent = c !== null && v !== null ? moved(c, v) : last ? `Last ${usd(v)}, ${shortDate(last.date)}` : 'No balance yet'; }, onkeydown: e => { if (e.key !== 'Enter') return; e.preventDefault(); const n = inputs[inputs.indexOf(el) + 1]; if (n) { n.focus(); n.select(); } else save(); } });
+    inputs.push(el);
+    return h('li', { class: 'row' }, h('label', { class: 'l' }, a.name + (a.owed ? ' (owed)' : ''), diff), el);
+  };
+  return h('div', null, crumbs('Accounts', '#/accounts'), head('Enter balances'), h('section', { class: 'panel stack' }, h('p', { class: 'soft prose' }, 'Enter moves to the next one. Leave a line empty to keep its last value.'),
+    field({ k: 'date', label: 'Balances at the end of', type: 'date', props: { max: d } }, date, el => { view.entryDate = el.value || null; view.redraw(); }).wrap, field({ k: 'live', label: 'Show accounts that update from imports too', type: 'check', hint: 'Use this to set one right from a statement.' }, view.entryLive, el => { view.entryLive = el.checked; view.redraw(); }).wrap,
+    list.length ? rows(list.map(line)) : h('p', null, 'Every account updates from imports, so there is nothing to type.'), btn('Save balances', save, 'main')));
+}

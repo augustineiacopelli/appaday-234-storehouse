@@ -1,2 +1,180 @@
-# appaday-234-storehouse
-Storehouse is a full household budget: import bank files, sort spending with rules, plan by month and year, track net worth, forecast cash and pay down debt. Try it with a sample household, use it on one device with no account, or sync with a spouse through your own free Firebase project.
+# Storehouse
+
+A full household budget that runs in your browser. It keeps every transaction, the plan, and what you own and owe in one place, for as many years as you like. It stays on your device unless you choose to share it.
+
+**Open it:** https://augustineiacopelli.github.io/appaday-234-storehouse/
+
+**See it first:** https://augustineiacopelli.github.io/appaday-234-storehouse/?sample=1 opens an invented family with three years of history. Nothing to sign up for.
+
+Storehouse is Day 234 of [AppADay](https://augustineiacopelli.github.io/appaday/).
+
+> "Bring the full tithe into the storehouse." Malachi 3:10
+
+| Home | Budget | Accounts | Bills ahead |
+|---|---|---|---|
+| ![Home](docs/home.png) | ![Budget](docs/budget.png) | ![Accounts](docs/accounts.png) | ![Bills](docs/bills.png) |
+
+*Tested with sample data. See [Limits, and what is not tested](#limits-and-what-is-not-tested) before you rely on it.*
+
+## What it does
+
+- **Imports** CSV, OFX, QFX and QIF files, or rows pasted from a bank's website. It shows what is new before saving, skips repeats, keeps real duplicates, and leaves pending charges until they post.
+- **Sorts** new transactions with your own rules, and tells you which rules never match or are hidden behind another.
+- **Plans** with fixed monthly costs and flexible shares of income. When life changes you start a new version, and earlier months keep the plan they had. New Year needs no rollover.
+- **Tracks** every account, card, loan, house and car. Checking and cards follow your imports. The rest is typed on one quick screen. Net worth adds itself up.
+- **Looks ahead** at bills, paychecks, the lowest checking should go, savings goals, and when each debt ends.
+- **Answers questions** with reports by category, person, account or month, to print or save.
+- **Splits** one purchase across several categories.
+- **Prints** a personal financial statement. Social Security numbers are typed at the moment of printing and never saved, sent or synced.
+- **Shares** with a spouse, through a free Firebase project you own (optional).
+- **Emails** a report each morning, with a summary written by Claude (optional).
+
+## Who can see your data
+
+- **On this device only**, unless you turn on sharing or the morning email. There is no Storehouse server and no account with us. We cannot see your data, and we cannot recover it.
+- **Your passphrase** locks the household on this device. Everything stored in the browser is encrypted with it. Forget it and you need a backup file or a shared copy.
+- **If you share**, the data goes to a Firebase project in your own Google account. Only the Google addresses you list can open it. Google stores it encrypted, but it is not end-to-end encrypted: the project's owner can read it in the Firebase console. The passphrase protects the copy on each device, not the shared one.
+- **If you use the email**, a script in your own Google account keeps a readable copy of the household in your own Drive.
+- **If you use the AI summary**, the figures and the last 28 days of transactions go to Anthropic with your own key. The app shows you exactly what is sent before the first time.
+
+## Quick start
+
+No account is needed for any of this.
+
+1. Open Storehouse and choose **Start my own**.
+2. Name the household and choose a passphrase of at least 10 characters.
+3. Follow the card on Home. It walks through the steps below and remembers where you stopped.
+
+To keep it on your phone, open it there and use **Save to phone**.
+
+## Setup steps
+
+These are the same steps the app shows under Settings, Setup steps. Do them in any order, and skip what you do not need.
+
+1. **Add the people.** So accounts and spending limits can belong to someone.
+2. **Add accounts and balances.** Checking and cards first. Add savings, loans and the house for net worth. For the balance, use the end of a day before the first transaction you plan to import.
+3. **Look over the categories.** A starter set is ready. Rename, add or remove what does not fit.
+4. **Import a bank file.** Look for "download transactions" or "export" on your bank's website. A few months of history makes everything else better. Storehouse remembers each bank's layout.
+5. **Make a budget plan.** It can suggest amounts from what you just imported.
+6. **Move in from a spreadsheet** (optional). See [Moving from a spreadsheet](#moving-from-a-spreadsheet).
+7. **Share with a spouse** (optional). See [Share with a spouse](#share-with-a-spouse).
+8. **Turn on the AI summary** (optional). Under Settings, add a Claude key from the [Claude Console](https://console.anthropic.com/). Set a spending limit on it.
+9. **Set up the morning email** (optional). See [Email, AI and backups](#email-ai-and-backups).
+
+### Adding, closing and deleting accounts
+
+Open **Accounts** and choose **Add**. To change one, tap it and choose **Edit**. An account you no longer have should be **closed**: it leaves the entry screens and stops counting from that day, and its history stays. **Delete** is only for one added by mistake, so it is offered only when the account has no transactions.
+
+## Share with a spouse
+
+Plan on 15 to 20 minutes, once, on a computer. In Storehouse open **Settings, Sharing** and follow along. It checks each step.
+
+1. **Create a project.** At [console.firebase.google.com](https://console.firebase.google.com/) choose Create a project and give it any name. Turn Google Analytics off. Stay on the free Spark plan, which never asks for a card.
+2. **Turn on Google sign-in.** Open Authentication, choose Get started, pick Google and turn it on. Then under Settings, Authorized domains, add the address Storehouse shows you.
+3. **Create the database.** Open Firestore Database and choose Create database. Pick Standard edition, the location nearest you, and **production mode**. The location cannot be changed later.
+4. **Paste the settings.** In Project settings, under Your apps, add a web app (the `</>` button). Copy the block that starts with `firebaseConfig` into Storehouse. These settings are not secret. The rules are what keep people out.
+5. **List who may open it.** One Google address on each line. Include your own.
+6. **Publish the rules.** Storehouse writes them with your addresses filled in. In Firestore Database, open the Rules tab, replace everything there, and choose Publish.
+7. **Run the three tests.** Nobody signed in must be refused, you must be let in, and a Google account that is not on the list must be refused. Nothing is uploaded until all three pass.
+8. **Send the invite.** The other person opens the link on their phone, chooses a passphrase of their own, and signs in.
+
+**What it costs.** Firebase's free plan allows 20,000 saved changes and 50,000 reads a day. A normal day uses a few hundred. A first upload of more than 20,000 records pauses at the limit and carries on the next day by itself.
+
+**Removing someone.** Change the list, publish the new rules, and run the tests again. They are refused from then on, but keep what their device already has.
+
+## How the Firebase link works
+
+For the curious, and for anyone who wants to build on it.
+
+- **Records.** The household is a flat list of small records: a transaction, an account, a category, a plan. Each is one document at `households/main/records/{id}`. Money is whole cents. Dates are plain text such as `2026-12-27`, so no time zone can move them.
+- **Changes.** An edit sends only the fields that changed. If one person sets a category while the other adds a note to the same purchase, both are kept. If both change the same field, the later one stands. Removing something marks it removed, so the other phone hears about it.
+- **Outbox.** A change is saved on the device first, then sent. Offline edits wait in an encrypted outbox and go out when there is a connection.
+- **Reading.** Each device asks only for records changed since it last looked, so a normal check reads a handful.
+- **Rules.** [`rules/firestore.rules`](rules/firestore.rules) allows only verified Google sign-ins on your list, makes the server stamp the time and the person on every change, and refuses everything else. `tests/rules.test.mjs` proves this on Google's own emulator.
+- **No Firebase library after sign-in.** Google's library loads once, for the sign-in window. After that Storehouse speaks to Firestore's plain web interface with `fetch`, which keeps the app small and leaves nothing to go out of date.
+
+## Email, AI and backups
+
+A small script in your own Google account sends the report each morning, even if nobody opened the app, and keeps dated backups in your Drive. In Storehouse open **Settings, Morning email**.
+
+1. **Make the script.** Choose Copy the script, open [Apps Script](https://script.google.com/home/projects/create), delete what is there, paste, and save.
+2. **Run setup once.** Choose `setup` at the top and press Run. Google asks for permission to send mail as you, keep files in Drive, and run each day. Because you made the script yourself, Google says it is not verified. Choose Advanced, then go on. The log then shows your passphrase.
+3. **Deploy it.** Choose Deploy, New deployment, Web app. Set Execute as to **Me** and Who has access to **Anyone**. The passphrase is what keeps others out. Copy the link.
+4. **Connect.** Paste the link and the passphrase into Storehouse. The first backup is saved right away.
+5. **For the AI summary**, open the script's Project settings and add a script property named `ANTHROPIC_API_KEY`.
+
+**It starts in trial.** Until you choose **Switch to daily email for everyone**, the report goes only to the Google account that owns the script, whoever is listed.
+
+**Backups kept:** the last 30 days, the last one of each month for a year, and the last one of every year.
+
+**When Storehouse updates the script,** copy it again, paste it over the old one, then choose Deploy, Manage deployments, Edit, New version. The link stays the same.
+
+**Task Manager (optional).** Two more script properties, `TASKS_URL` and `TASKS_PASS`, send Claude's suggested actions to an AppADay Task Manager list. It skips advice that is already there in other words. It adds nothing during the trial.
+
+## Backup and restore
+
+**Settings, Backup and export** saves one file with everything in it. The file is readable by anyone who has it, so keep it somewhere private. It leaves out your email script's link and passphrase. The same screen saves transactions as CSV or a full Excel workbook.
+
+To restore, choose **Restore a backup** on the first screen of a new device, or in Settings to replace what is here. If you share, a restore replaces it for everyone.
+
+## Moving from a spreadsheet
+
+Storehouse reads Excel files. In Google Sheets, choose File, Download, Microsoft Excel. It works from that copy and never changes the original.
+
+1. Open **More, Move in from a spreadsheet** and choose the file. Add earlier years as separate files if you have them.
+2. Say what each tab holds. Storehouse guesses first. It understands transactions, balances, net worth by date, paychecks, category lists, budget plans, rules, spending limits and notes. Only the tabs you choose are read.
+3. Match the account names. A spreadsheet often calls one account two names. Account numbers and vehicle numbers are trimmed from the names.
+4. Look over what will be added, then move it in. One tap undoes it.
+
+**Run both for a while.** Under **More, Compare with a spreadsheet**, choose a fresh download. Storehouse lines up every transaction, category, balance and net worth figure as of the spreadsheet's own date, says why a figure differs when it knows, and lists what it cannot explain. It can also add what only the spreadsheet has.
+
+**Save the map file** if you want to repeat this. It remembers what each tab and column holds. It contains your account names, so keep it private.
+
+## Troubleshooting
+
+| What you see | What to do |
+|---|---|
+| "Storehouse is open in another tab" | Only one tab can have it at a time. Choose Use it here. |
+| The sign-in window closes or never opens | Allow pop-ups for this site. On an iPhone, sign in from Safari first. |
+| Google says the domain is not authorized | Add the address Storehouse shows to Authentication, Settings, Authorized domains. |
+| "is not on the approved list" | Add the address in Settings, Sharing, publish the new rules, and wait a minute. |
+| A test says a stranger got in | Paste the rules again and choose Publish. Nothing has been uploaded. |
+| "used up today's free amount" | Changes are safe on the device and go out tomorrow. |
+| The email script answers "not like the Storehouse script" | Deploy it again with Who has access set to Anyone. |
+| No email arrived | Look for a message with the reason. Then open Settings, Morning email and send a test. |
+| A balance is off | Open the account and add a typed balance from a statement. Later figures follow from it. |
+
+## Code map
+
+Plain JavaScript modules, with no framework, no build step and nothing to install.
+
+| Folder | What is in it |
+|---|---|
+| `js/core` | All the money rules. No page, no network. The app and the email script both use it. |
+| `js/data` | The encrypted store, sign-in, sync, and the link to the email script. |
+| `js/ui` | One file for each group of screens. |
+| `rules` | The Firestore rules, with a slot for your addresses. |
+| `worker` | `worker.js` is the source. `Code.gs` is made from it and `js/core` by `node tools/make-worker.mjs`. |
+| `sample` | The invented Harper household. |
+| `tests` | See below. |
+
+**To add a field to a record,** write it where it is entered and treat a missing value as its default. No migration is needed. To change what a field means, raise `SCHEMA` in `js/data/schema.js`, add a step beside it, and add a test. Older apps then ask to be refreshed instead of misreading the data.
+
+**To run the tests** (Node 22 or later):
+
+```
+npm test                                   core, data, move-in, worker, README
+node tests/e2e.mjs path/to/playwright      the whole app in Chrome
+node tests/rules.test.mjs firestore.jar    the rules and two-device sync, on Google's Firestore emulator
+```
+
+**To run your own copy,** fork the repository and turn on GitHub Pages. Change `APP_URL` in `worker/worker.js` and run `node tools/make-worker.mjs`.
+
+## Limits, and what is not tested
+
+- Storehouse does not connect to banks. You download a file and import it.
+- One household for each browser. One currency, US dollars.
+- Every AppADay app shares one web address, which is why the household is encrypted with your passphrase.
+- Clearing the browser's data removes the household from that device. Save a backup, or share it.
+- Tested so far in Chrome with sample data, and against Google's Firestore emulator and stand-ins for Apps Script. Not yet tested: Google sign-in on a real iPhone, two real phones, and the email in real inboxes.
+- It is a tool for keeping track, not financial advice.

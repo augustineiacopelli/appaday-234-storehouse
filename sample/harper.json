@@ -1,0 +1,41 @@
+{
+  "about": "An invented household. No figure here comes from anyone's real accounts. js/data/sample.js turns this into about 26 months of history ending today.",
+  "household": "The Harper household",
+  "people": [["jo", "Jo", "jo@example.com"], ["sam", "Sam", "sam@example.com"]],
+  "accounts": [
+    ["checking", "Family Checking", "checking", { "live": true, "quick": true }, 712000],
+    ["savings", "Emergency Savings", "savings", { "quick": true }, 3950000, 125000],
+    ["trip", "Vacation Savings", "savings", { "quick": true }, 352000, 12500],
+    ["card", "Everyday Card", "card", { "owed": true, "live": true, "rate": 21.9, "payment": 9000 }, 164000],
+    ["store", "Store Card", "card", { "owed": true, "rate": 27.4, "payment": 4500, "person": "sam" }, 142000, -3100],
+    ["hsa", "Health Account", "health", { "person": "jo" }, 118000, 7400],
+    ["ret1", "Jo's Retirement", "retirement", { "person": "jo" }, 6840000, 118000],
+    ["ret2", "Sam's Retirement", "retirement", { "person": "sam" }, 3910000, 74000],
+    ["college", "College Fund", "investment", {}, 1420000, 47000],
+    ["house", "House", "property", {}, 22400000, 62000],
+    ["van", "Minivan", "vehicle", {}, 1840000, -21000],
+    ["mortgage", "Mortgage", "loan", { "owed": true, "rate": 3.75, "payment": 121400 }, 15920000, -38000],
+    ["vanloan", "Minivan Loan", "loan", { "owed": true, "rate": 5.4, "payment": 28900 }, 1160000, -23500]
+  ],
+  "monthly": [
+    [1, "Prairie Home Mortgage", -121400, "mortgage", "checking"], [3, "City Water", -6840, "water", "checking", 0.15], [5, "Plains Electric", -13900, "power", "checking", 0.3],
+    [6, "Heartland Gas", -7200, "gas-heat", "checking", 0.5], [8, "Tallgrass Internet", -6500, "internet", "checking"], [9, "Meadow Mobile", -9400, "phone", "checking"], [12, "Meadowlark Insurance", -16800, "car-insurance", "checking"],
+    [15, "Family Minivan Loan", -28900, "car-payment", "checking"], [16, "Movie Stream", -1599, "subscriptions", "card"], [18, "Piano lessons", -9000, "activities", "checking"], [20, "Transfer to Emergency Savings", -140000, "transfer", "checking"],
+    [20, "Transfer to Vacation Savings", -15000, "transfer", "checking"], [20, "Transfer to College Fund", -45000, "transfer", "checking"], [2, "St. Brendan Parish", -20000, "giving", "checking"], [22, "Term life premium", -5400, "life-insurance", "checking"], [24, "Store Card payment", -7600, "transfer", "checking"]
+  ],
+  "pay": [[14, "2026-01-02", "Prairie Schools payroll", 214600, "paycheck-1", "jo", 288000, { "Federal tax": 24100, "State tax": 9800, "Social Security and Medicare": 22000, "Health plan": 9500, "Retirement": 8000 }],
+    [14, "2026-01-09", "Lakeside Clinic payroll", 122500, "paycheck-2", "sam", 158000, { "Federal tax": 9900, "State tax": 4700, "Social Security and Medicare": 12100, "Retirement": 8800 }]],
+  "habits": [
+    [0.42, ["Green Valley Market", "Corner Grocery", "Harvest Foods"], [3800, 14800], "groceries"], [0.3, ["Corner Cup Coffee", "Bean Street"], [420, 980], "restaurants"], [0.2, ["Taco Stand", "Lucky Noodle House", "Main Street Diner", "Pizza Barn"], [1450, 5200], "restaurants"],
+    [0.17, ["Main Street Fuel", "Quick Stop Fuel"], [2900, 5400], "fuel"], [0.09, ["Big Box Store"], [2400, 15500], "household"], [0.06, ["Prairie Hardware"], [900, 9800], "home-repair"], [0.05, ["Thread and Button", "Shoe Corner"], [1900, 8800], "clothing"],
+    [0.045, ["Lakeside Family Clinic", "Smile Dental"], [2500, 14500], "medical"], [0.05, ["Page Turner Books", "Bowling Lanes", "City Zoo"], [1200, 6400], "fun"], [0.025, ["Pet Pantry"], [2800, 6900], "pets"], [0.03, ["Online Bazaar"], [1100, 9200], "household"], [0.012, ["Tony's Auto and Brake"], [6900, 42000], "car-repair"]
+  ],
+  "plan": { "income": 8760000, "surplus": 2236000, "committed": { "mortgage": 121400, "water": 7000, "power": 14500, "gas-heat": 7500, "internet": 6500, "phone": 9400, "car-insurance": 16800, "car-payment": 28900, "life-insurance": 5400, "activities": 9000, "giving": 20000, "subscriptions": 1600 },
+    "discretionary": { "groceries": 0.158, "restaurants": 0.068, "fuel": 0.031, "household": 0.042, "home-repair": 0.016, "clothing": 0.014, "medical": 0.02, "fun": 0.012, "pets": 0.006, "car-repair": 0.016, "gifts": 0.01, "travel": 0.012 } },
+  "rules": [["green valley", "groceries"], ["corner grocery", "groceries"], ["fuel", "fuel"], ["coffee", "restaurants"], ["online bazaar", "household"], ["clinic", "medical"], ["payroll", "paycheck-1"]],
+  "flags": [["Coffee shops", ["corner cup", "bean street"], 4000, 6000, "sam"], ["Online shopping", ["online bazaar"], 15000, 25000, "jo"]],
+  "goals": [["Six months of expenses", 4500000, "savings", 540], ["Lake trip", 450000, "trip", 190]],
+  "notes": ["The minivan needed new brakes this month. We planned for it, so ignore the car repair line.", "We are saving for a lake trip next summer."],
+  "summary": { "summary": "This is a sample summary. Spending is close to plan, with food running a little ahead and the brake repair already explained by your note. The mortgage, utilities and insurance have posted, so little committed spending is left this month. Checking should stay comfortably above zero until the next paycheck.",
+    "actions": ["Look at the Store Card: at 27.4 percent it costs more each month than any other debt, and an extra $50 would shorten it.", "Give the two newest purchases a category so the month's totals are complete."] }
+}
