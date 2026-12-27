@@ -39,10 +39,10 @@ export function setup() {
 }
 
 // ---------- first visit ----------
-export async function openSample(tour) {
+export async function openSample(tour, keep) {
   try { const s = await loadSample(); db.openSample(buildSample(s, new Intl.DateTimeFormat('en-CA').format(new Date()))); }
   catch (e) { toast('The sample could not be loaded. Check your connection.'); return; }
-  location.hash = '#/home'; view.redraw(); if (tour) startTour();
+  if (!keep) location.hash = '#/home'; view.redraw(); if (tour) startTour();
 }
 export function welcome() {
   const choice = (name, sub, act, main) => h('button', { type: 'button', class: 'choice' + (main ? ' main' : ''), onclick: act }, h('b', null, name), h('span', { class: 'soft' }, sub));

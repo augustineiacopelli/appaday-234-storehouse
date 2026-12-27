@@ -2,12 +2,12 @@
 :root {
   --page: #eef2ef; --card: #ffffff; --ink: #1d2a24; --soft: #55655d; --line: #dbe3dd; --deep: #17593b; --on-deep: #ffffff; --on-deep-soft: #d5e8dc;
   --bar: #289664; --two: #3f6fc4; --track: #dfe7e2; --bad: #b3261e; --warn: #7d5200; --field: #f6f9f7; --edge: #7c8c84; --link: #17593b; --pick: #e2f0e8; --shade: rgba(16, 32, 24, .45);
-  color-scheme: light dark; --side: 0px; --foot: 64px;
+  color-scheme: light; --side: 0px; --foot: 64px;
 }
-@media (prefers-color-scheme: dark) {
-  :root { --page: #101613; --card: #1a231e; --ink: #e8efea; --soft: #a5b5ac; --line: #2e3a33; --deep: #12402b; --on-deep-soft: #b9d3c4; --bar: #3aa876; --two: #5b8def; --track: #2c3831;
+/* js/ui/theme.js sets data-mode, and replaces these colors when another theme is chosen. */
+:root[data-mode=dark] { color-scheme: dark; --page: #101613; --card: #1a231e; --ink: #e8efea; --soft: #a5b5ac; --line: #2e3a33; --deep: #12402b; --on-deep-soft: #b9d3c4; --bar: #3aa876; --two: #5b8def; --track: #2c3831;
     --bad: #ff9a90; --warn: #f0c06a; --field: #131b17; --edge: #74867c; --link: #7fd3a6; --pick: #1f3a2c; --shade: rgba(0, 0, 0, .6); }
-}
+@media (prefers-color-scheme: dark) { :root:not([data-mode]) { --page: #101613; } }
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; scroll-padding: 72px 0 90px; }
 body { margin: 0; min-height: 100dvh; background: var(--page); color: var(--ink); font: 16px/1.45 -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-variant-numeric: tabular-nums; }
@@ -112,13 +112,27 @@ body.drop::after { content: 'Drop the bank file to read it'; position: fixed; in
 
 /* the opening figures */
 .lead { background: var(--deep); color: var(--on-deep); padding: 20px 16px 22px; margin: -16px 0 0; }
+.btn.onlead { background: transparent; color: var(--on-deep); border-color: var(--on-deep-soft); }
+.btn.onlead:hover { background: rgba(255, 255, 255, .14); }
+.swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(155px, 1fr)); gap: 8px; }
+.swatch { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 6px 12px; text-align: left; background: var(--card); border: 1px solid var(--edge); border-radius: 8px; cursor: pointer; }
+.swatch[aria-pressed=true], .swatch.on { outline: 3px solid var(--bar); outline-offset: -1px; font-weight: 700; }
+.swatch .dot { border: 1px solid var(--line); width: 24px; height: 24px; border-radius: 50%; flex: none; }
+.swatch.own input[type=color] { width: 48px; min-height: 44px; height: 44px; padding: 3px; margin: -4px 0 -4px -8px; flex: none; cursor: pointer; }
+.tile { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 0; border-top: 1px solid var(--line); }
+.tile .l { flex: 1 1 150px; font-weight: 600; }
+.tile .btn { min-width: 44px; }
+.tile select { width: auto; flex: 0 1 auto; }
+.tile[draggable] { cursor: grab; }
+.tile.off .l { font-weight: 400; color: var(--soft); }
+.grip { color: var(--edge); margin-right: 8px; letter-spacing: -3px; }
 .lead .soft { color: var(--on-deep-soft); }
 .lead h1 { font-size: 28px; max-width: 22ch; margin: 4px 0 0; }
 .figs { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 16px; }
 .fig b { display: block; font-size: 22px; line-height: 1.3; }
 .fig a { color: inherit; text-decoration: none; display: block; min-height: 44px; }
 .fig a:hover b { text-decoration: underline; }
-@media (min-width: 900px) { .lead { margin: 0; border-radius: 10px 10px 0 0; padding: 24px 22px; } .lead + .panel { border-radius: 0 0 10px 10px; } }
+@media (min-width: 900px) { .lead { margin: 0; border-radius: 10px 10px 0 0; padding: 24px 22px; } .lead + .panel { border-radius: 0 0 10px 10px; } .lead:has(+ .cols) { border-radius: 10px; margin-bottom: 16px; } .tile { flex-wrap: nowrap; } .tile .l { flex: 1 1 0; } }
 
 /* rows: left side text, right side money */
 .rows { list-style: none; margin: 0; padding: 0; }
@@ -224,7 +238,7 @@ dialog .dhead h2 { flex: 1; }
 
 @media print {
   .top, .nav, .note, .foot, .no-print, .toast, .crumbs { display: none !important; }
-  :root { --side: 0px; --page: #fff; --card: #fff; --ink: #000; --soft: #333; --line: #bbb; }
+  :root { --side: 0px !important; --page: #fff !important; --card: #fff !important; --ink: #000 !important; --soft: #333 !important; --line: #bbb !important; }
   .shell, main { padding: 0; max-width: none; display: block; }
   .panel { padding: 0 0 14px; break-inside: avoid; }
 }

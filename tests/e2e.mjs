@@ -161,6 +161,24 @@ await t('at a laptop: drop a file, sort by typing, jump with keys, one line for 
   await q.locator('h1').click(); await q.keyboard.press('/'); await q.waitForTimeout(150); await q.keyboard.type('n'); eq(await q.locator('main input[type=search]').inputValue(), 'n'); eq(await q.locator('dialog').count(), 0);
   await go(q, 'home'); await q.keyboard.press('n'); await q.waitForSelector('dialog'); ok((await q.locator('dialog').innerText()).includes('Add a transaction')); eq((await state(q)).txns, before.txns); await q.context().close();
 });
+await t('cards are hidden, moved, dragged and put back, for this size of screen only', async () => {
+  const q = await open({ width: 1366, url: '?sample=1' }), titles = side => q.locator(`main .cols > div:nth-child(${side}) > .panel > h2`).allInnerTexts(), at = (zone, i) => q.locator('main .zone').nth(i).locator('.tile').filter({ hasText: zone });
+  await q.getByRole('button', { name: 'Choose which cards show' }).click(); await q.waitForTimeout(80); eq(await q.locator('h1').innerText(), 'Arrange Home'); eq(await q.locator('.zone').count(), 5);
+  await q.getByRole('button', { name: 'Hide Groups over plan' }).click(); await q.getByLabel('Where Savings goals goes').selectOption('left'); await q.getByRole('button', { name: 'Move Savings goals up' }).click(); await q.getByRole('button', { name: 'Show Money in and out' }).click();
+  await at('Coming up', 2).dragTo(at('Transactions to sort', 1), { sourcePosition: { x: 12, y: 22 }, targetPosition: { x: 40, y: 20 } }); await q.waitForTimeout(100); eq((await q.locator('.zone').nth(1).locator('.tile .l').allInnerTexts()).map(s => s.replace(/^\W+/, ''))[0], 'Coming up');
+  await tap(q, 'Done'); await q.waitForTimeout(80); const left = await titles(1); eq(left[0], 'Coming up'); ok(left.includes('Savings goals')); ok(!(await main(q)).includes('over plan\nMonth to date')); ok((await titles(2)).some(x => /kept over/.test(x)));
+  await go(q, 'budget'); await go(q, 'home'); eq((await titles(1))[0], 'Coming up'); await q.setViewportSize({ width: 375, height: 812 }); await go(q, 'budget'); await go(q, 'home'); ok(/need a look/.test((await main(q)).slice(0, 700)));
+  await q.getByRole('button', { name: 'Choose which cards show' }).click(); await q.waitForTimeout(80); eq(await q.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0); eq(await q.locator('main button').evaluateAll(l => l.filter(b => b.getBoundingClientRect().height < 43.5).length), 0);
+  for (let i = 0; i < 30; i++) { const b = q.locator('.zone').first().getByRole('button', { name: /^Hide/ }).first(); if (!await b.count()) break; await b.click(); await q.waitForTimeout(20); } await tap(q, 'Done'); await q.waitForTimeout(60); ok((await main(q)).includes('Every card is hidden'));
+  await q.getByRole('button', { name: 'Choose which cards show' }).last().click(); await q.waitForTimeout(60); await tap(q, 'Put it back as it was'); await q.waitForTimeout(60); await tap(q, 'Done'); await q.waitForTimeout(60); ok(/Key figures|Net worth/.test(await main(q))); await q.context().close();
+});
+await t('themes and a color of your own apply at once and are kept, on the lock screen too', async () => {
+  const q = await open({ width: 1366, url: '?sample=1' }), v = k => q.evaluate(x => getComputedStyle(document.documentElement).getPropertyValue('--' + x).trim(), k), first = await v('deep'); await go(q, 'settings');
+  await tap(q, 'Lake blue'); const blue = await v('deep'); ok(blue !== first); await tap(q, 'Dark'); eq(await q.evaluate(() => document.documentElement.dataset.mode), 'dark'); ok((await v('page')) < '#30');
+  await q.getByLabel('Your own color').fill('#ff00aa'); await q.waitForTimeout(80); const own = await v('deep'); ok(own !== blue); await q.goto(URL_); await q.waitForSelector('h1'); eq(await v('deep'), own); eq(await q.evaluate(() => document.documentElement.dataset.mode), 'dark');
+  await q.goto(URL_ + '?sample=1#/settings'); await q.waitForSelector('#look'); await tap(q, 'Back to the first look'); eq(await v('deep'), first); eq(await q.evaluate(() => document.documentElement.dataset.mode), 'light'); await q.context().close();
+});
+await t('a link to one page of the sample opens that page', async () => { const q = await open({ url: '?sample=1#/subs' }); await q.waitForSelector('.nav'); eq(await q.locator('h1').innerText(), 'Subscriptions'); await q.context().close(); });
 await t('at a glance on a phone: the month, checking and net worth show without scrolling', async () => {
   const q = await open({ width: 375, url: '?sample=1' }); const low = await q.evaluate(() => Math.max(...[...document.querySelectorAll('.lead h1, .fig')].map(e => e.getBoundingClientRect().bottom)) - document.querySelector('.nav').getBoundingClientRect().top); ok(low < 0, 'hidden by ' + low); eq(await q.locator('.task:visible').count(), 0); await q.context().close();
 });

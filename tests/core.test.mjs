@@ -14,6 +14,8 @@ import { pace, runReport, csv, trend } from '../js/core/reports.js';
 import { household } from '../js/core/household.js';
 import { alike, budgetTasks, freshActions, newTask } from '../js/core/tasks.js';
 import { findSubs } from '../js/core/subs.js';
+import { nudge, place, settle } from '../js/ui/cards.js';
+import { contrast, palette } from '../js/ui/theme.js';
 import { nextTry } from '../js/core/facts.js';
 
 let id = 0;
@@ -235,5 +237,19 @@ await t('subscriptions: a price rise, a second plan and a charge after cancellin
 await t('the month by month and day by day figures match the ledger', () => {
   const h2 = household([{ id: 'g', t: 'group', name: 'Food' }, { id: 'c', t: 'cat', name: 'Food', kind: 'expense', group: 'g' }, { id: 'i', t: 'cat', name: 'Pay', kind: 'income' }, ...[['2026-05-31', -700, 'c'], ['2026-06-01', -500, 'c'], ['2026-06-03', 200, 'c'], ['2026-06-03', 9000, 'i'], ['2026-06-04', -50, '']].map((x, i) => ({ id: 'q' + i, t: 'txn', del: false, date: x[0], desc: 'x', amt: x[1], cat: x[2], acct: 'a', seq: i }))]);
   eq(trend(h2, 2, '2026-06-05'), [{ month: '2026-05', got: 0, spent: 700, groups: { g: 700 } }, { month: '2026-06', got: 9000, spent: 350, groups: { g: 300, none: 50 } }]); eq(pace(h2, '2026-06', '2026-06-05'), [500, 500, 300, 350, 350]);
+});
+// ---------- cards and colors ----------
+await t('a saved layout survives new cards, removed cards and nonsense', () => {
+  const first = { top: ['a'], left: ['b', 'c'], right: ['d'] }, ids = ['a', 'b', 'c', 'd', 'e'];
+  eq(settle(null, first, ids), { top: ['a'], left: ['b', 'c'], right: ['d'], bottom: [], off: ['e'] });
+  eq(settle({ left: ['c', 'gone', 'c', 'e'], off: ['a'], right: 'x' }, first, ids), { top: [], left: ['c', 'e', 'b'], right: ['d'], bottom: [], off: ['a'] });
+  const l = settle(null, first, ids), Z = ['top', 'left', 'right', 'bottom']; eq(place(l, 'd', 'left', 'c').left, ['b', 'd', 'c']); eq(place(l, 'b', 'left').left, ['c', 'b']);
+  eq(nudge(l, 'c', -1, Z).left, ['c', 'b']); eq([nudge(l, 'c', 1, Z).right, nudge(l, 'c', 1, Z).left], [['c', 'd'], ['b']]); eq(nudge(l, 'b', -1, Z).top, ['a', 'b']); eq(nudge(l, 'a', -1, Z), l);
+});
+await t('words stay readable in every color, light and dark', () => {
+  let n = 0; for (let r = 0; r < 256; r += 51) for (let g = 0; g < 256; g += 51) for (let b = 0; b < 256; b += 51) for (const dark of [false, true]) {
+    const a = '#' + [r, g, b].map(x => x.toString(16).padStart(2, '0')).join(''), p = palette(a, dark), on = [p.page, p.card, p.field, p.pick], least = (c, list, want) => list.forEach(s => ok(contrast(c, s) >= want, `${a} ${dark} ${c} on ${s}: ${contrast(c, s).toFixed(2)}`));
+    least(p.ink, on, 7); for (const k of ['soft', 'link', 'bad', 'warn']) least(p[k], on, 4.5); least(p['on-deep'], [p.deep], 7); least(p['on-deep-soft'], [p.deep], 4.5); least(p.bar, [p.card], 3); least(p.two, [p.card], 3); least(p.edge, [p.card, p.field], 3); n++;
+  } eq(n, 432);
 });
 done('core');

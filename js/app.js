@@ -18,6 +18,7 @@ import { sharing } from './ui/sharing.js';
 import { morning } from './ui/morning.js';
 import { compare, movein } from './ui/movein.js';
 import { forgot, join, locked, openSample, setup, start, welcome } from './ui/welcome.js';
+import { startTheme } from './ui/theme.js';
 import { endTour, tour } from './ui/tour.js';
 
 const PORTFOLIO = 'https://augustineiacopelli.github.io/appaday/';
@@ -76,6 +77,7 @@ function render() {
   } else if (spot >= 0) { const c = controls()[spot]; if (c && c.tagName === tag) c.focus({ preventScroll: true }); }
   shown = location.hash;
 }
+startTheme();
 view.redraw = render;
 const typing = () => document.querySelector('dialog[open]') || /^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName) && root.contains(document.activeElement);
 const drawState = () => { const s = document.getElementById('state'); if (s && !isSample()) s.textContent = sync.text; };
@@ -91,7 +93,7 @@ db.on(why => {
 sync.on(state => { drawState(); if (state === 'toonew') render(); });
 const flush = () => setTimeout(() => { if (stale && !typing()) render(); });
 document.addEventListener('focusout', flush); document.addEventListener('dialogclosed', flush);
-window.addEventListener('hashchange', () => { document.querySelectorAll('dialog[open]').forEach(d => d.close()); if (view.imp && where().name !== 'import') view.imp = null; render(); });
+window.addEventListener('hashchange', () => { view.arrange = ''; document.querySelectorAll('dialog[open]').forEach(d => d.close()); if (view.imp && where().name !== 'import') view.imp = null; render(); });
 window.addEventListener('online', () => sync.run());
 window.addEventListener('focus', () => { if (db.mode === 'own') sync.run(); });
 window.addEventListener('unhandledrejection', e => { console.error(e.reason); toast('Something went wrong. Your last change may not be saved.'); });
@@ -119,7 +121,7 @@ document.addEventListener('visibilitychange', () => {
 // ---------- start ----------
 // Two pages writing the same household would overwrite each other's log, so only one page may have it open.
 async function begin(steal) {
-  if (new URLSearchParams(location.search).has('sample')) { await openSample(); return; }
+  if (new URLSearchParams(location.search).has('sample')) { await openSample(false, /^#\/\w/.test(location.hash)); return; }
   if (navigator.locks) {
     const got = await new Promise(done => navigator.locks.request('storehouse-234', steal ? { steal: true } : { ifAvailable: true }, lock => { done(!!lock); return lock ? new Promise(() => {}) : null; }).catch(() => { if (db.mode === 'own') { sync.stop(); location.reload(); } }));
     if (!got) { root.replaceChildren(h('main', { class: 'lone' }, h('h1', null, 'Storehouse is open in another tab'), h('p', { class: 'gap' }, 'Only one tab can have it open at a time, so nothing gets overwritten.'), h('div', { class: 'btns' }, btn('Use it here', () => begin(true), 'main')))); return; }

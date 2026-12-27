@@ -25,6 +25,7 @@ Storehouse is Day 234 of [AppADay](https://augustineiacopelli.github.io/appaday/
 - **Looks ahead** at bills, paychecks, the lowest checking should go, savings goals, and when each debt ends.
 - **Finds subscriptions** in your own transactions, on your device: what they add up to, price rises, one company charging twice, and a charge after you cancelled. It shows you how to cancel but cannot do it for you.
 - **Draws the picture** on one Charts page: this month against last month, money in and out, where it went, net worth, and checking for the next six weeks.
+- **Fits you.** Choose which cards show on Home and Charts and where, pick a theme or your own color, and set light or dark. Each device keeps its own look.
 - **Answers questions** with reports by category, person, account or month, to print or save.
 - **Splits** one purchase across several categories.
 - **Prints** a personal financial statement. Social Security numbers are typed at the moment of printing and never saved, sent or synced.

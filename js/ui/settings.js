@@ -1,4 +1,4 @@
-import { ask, btn, crumbs, dialog, download, editor, field, h, head, linkBtn, openRow, panel, pickFile, row, rows, toast, go } from './parts.js';
+import { ask, btn, crumbs, dialog, download, editor, field, h, head, linkBtn, openRow, panel, pickFile, row, rows, seg, toast, go } from './parts.js';
 import { db, sync, today, isSample, view } from '../state.js';
 import { add, newId } from '../data/db.js';
 import { copyOf, readCopy } from '../data/worker.js';
@@ -7,7 +7,18 @@ import { csv } from '../core/reports.js';
 import { isSplit, partsOf } from '../core/ledger.js';
 import { acctName, catName } from '../core/household.js';
 import { goodEmail } from '../data/sync.js';
+import { THEMES, look, setLook } from './theme.js';
 
+// Every change shows at once, so there is nothing to save.
+function lookPanel() {
+  const v = look(), own = v.accent && !THEMES.some(t => t[1] === v.accent), set = more => { setLook(more); view.redraw(); };
+  const dot = c => h('i', { class: 'dot', style: `background:${c}`, 'aria-hidden': 'true' });
+  const pick = h('input', { type: 'color', 'aria-label': 'Your own color', value: v.accent || '#289664', oninput: () => setLook({ accent: pick.value }), onchange: () => set({ accent: pick.value }) });
+  return h('section', { class: 'panel stack', id: 'look' }, h('h2', null, 'Colors'), h('p', { class: 'soft prose' }, 'For this device only. Words stay readable in any color, and red always means over plan or a problem.'),
+    seg('Light or dark', { auto: 'Match device', light: 'Light', dark: 'Dark' }, v.mode, mode => set({ mode })),
+    h('div', { class: 'swatches', role: 'group', 'aria-label': 'Theme' }, THEMES.map(([name, accent]) => h('button', { type: 'button', class: 'swatch', 'aria-pressed': String(v.accent === accent), onclick: () => set({ accent }) }, dot(accent || '#17593b'), name)), h('label', { class: 'swatch own' + (own ? ' on' : '') }, pick, 'Your own')),
+    v.accent || v.mode !== 'auto' ? h('div', null, linkBtn('Back to the first look', () => set({ accent: '', mode: 'auto' }))) : null);
+}
 const zones = () => { const cur = db.h.set.timezone, all = typeof Intl.supportedValuesOf === 'function' ? Intl.supportedValuesOf('timeZone') : [cur]; return (all.includes(cur) ? all : [cur, ...all]).map(z => [z, z.replace(/_/g, ' ')]); };
 const save = (k, v) => db.save([{ id: 'set', set: { [k]: v } }], 'Setting changed');
 
@@ -18,6 +29,7 @@ export function settings() {
   const link = (href, name, sub) => h('li', null, h('a', { class: 'row', href }, h('span', { class: 'l' }, name, h('span', { class: 'soft' }, sub))));
   return h('div', null, head('Settings'),
     panel('Set up', '', rows(link('#/people', 'People', db.h.people.map(p => p.name).join(', ') || 'Nobody added yet'), link('#/categories', 'Categories', `${db.h.cats.length} in ${db.h.groups.length} groups`), link('#/sharing', 'Sharing', sync.text), link('#/email', 'Morning email', S.worker && S.worker.url ? 'Connected' : 'Not set up'), link('#/backup', 'Backup and export', 'Save everything to a file, or bring it back'), link('#/setup', 'Setup steps', 'See what is done and what is left'))),
+    lookPanel(),
     h('section', { class: 'panel stack' }, h('h2', null, 'Your household'), fields),
     h('section', { class: 'panel' }, h('h2', null, 'Claude key'), h('p', { class: 'soft prose' }, 'Only the AI summary uses it. The key stays in this browser\'s key ring, shared by AppADay apps, and is not part of your household\'s data.'), keys),
     !isSample() && panel('This device', 'Locking closes the household until the passphrase is typed again.', h('div', { class: 'btns' }, btn('Lock now', () => location.reload()), btn('Delete everything here', wipe, 'danger'))));
