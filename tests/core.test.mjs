@@ -10,9 +10,10 @@ import * as R from '../js/core/rules.js';
 import * as V from '../js/core/review.js';
 import * as X from '../js/core/xlsx.js';
 import { payoff } from '../js/core/debt.js';
-import { runReport, csv } from '../js/core/reports.js';
+import { pace, runReport, csv, trend } from '../js/core/reports.js';
 import { household } from '../js/core/household.js';
 import { alike, budgetTasks, freshActions, newTask } from '../js/core/tasks.js';
+import { findSubs } from '../js/core/subs.js';
 import { nextTry } from '../js/core/facts.js';
 
 let id = 0;
@@ -215,5 +216,24 @@ await t('speed: 100,000 transactions', () => {
   const big = Array.from({ length: 100000 }, (_, i) => ({ t: 'txn', id: 'b' + i, date: D.addDays('2010-01-01', i % 6000), desc: 'm' + i % 900, amt: -i % 9000, acct: 'chk', cat: 'c' + i % 60, seq: i }));
   const s = performance.now(), h = household([...accts, ...ent, ...big]), b = Bal.balances(h); L.netByCat(h.txns, '2026-01-01', '2026-12-31'); I.newRows(big.slice(0, 500), big); Bal.netSeries(h, b, '2025-06-01', '2026-06-01'); V.review(h, '2026-06-01');
   const ms = Math.round(performance.now() - s); console.log('  100k rows: household, year totals, duplicates, a year of net worth, review:', ms, 'ms'); ok(ms < 3000);
+});
+// ---------- subscriptions ----------
+const subsOf = (list, today = '2026-06-20', extra = []) => findSubs(household([{ id: 'ck', t: 'acct', name: 'Checking', kind: 'checking' }, { id: 'cd', t: 'acct', name: 'Card', kind: 'card' }, { id: 'xf', t: 'cat', name: 'Transfer', kind: 'transfer' }, ...list.map((x, i) => ({ id: 's' + i, t: 'txn', del: false, seq: i, acct: 'cd', cat: '', date: x[0], desc: x[1], amt: x[2], ...x[3] })), ...extra]), today);
+const each = (days, desc, amt, more) => days.map(d => [d, desc, amt, more]), MO = ['2026-01-05', '2026-02-05', '2026-03-05', '2026-04-06', '2026-05-05', '2026-06-05'];
+await t('subscriptions: steady ones found, shopping and transfers left alone', () => {
+  const r = subsOf([...each(MO, 'NETFLIX.COM 8662', -1549), ...MO.map((d, i) => [d, 'CORNER MARKET', -[4100, 9900, 2200, 7300, 15000, 800][i]]), ...each(MO, 'CARD PAYMENT', -5000, { cat: 'xf' }), ...each(['2024-06-11', '2025-06-12', '2026-06-11'], 'DOMAIN HOST', -2400), ...each(MO.slice(0, 3), 'OLD APP', -500)]);
+  eq(r.list.map(s => [s.payee, s.every, s.amt, s.sub]), [['netflix com', 'month', 1549, true], ['domain host', 'year', 2400, true]]); eq([r.yearly, r.alerts.length], [1549 * 12 + 2400, 0]);
+});
+await t('subscriptions: a price rise, a second plan and a charge after cancelling', () => {
+  const up = subsOf(MO.map((d, i) => [d, 'SPOTIFY', i < 4 ? -999 : -1199])); eq(up.alerts.map(a => [a.type, a.date]), [['up', '2026-05-05']]); ok(up.alerts[0].text.includes('$24.00 more a year'));
+  eq(subsOf(MO.map((d, i) => [d, 'SPOTIFY', i < 4 ? -999 : -1199]), '2026-06-20', [{ id: up.list[0].id, t: 'sub', del: false, ok: '2026-06-01' }]).alerts.length, 0);
+  eq(subsOf([...each(MO, 'HULU', -999), ...each(MO, 'HULU', -999, { acct: 'ck' })]).alerts.map(a => a.type), ['twice']);
+  eq(subsOf([...each(MO, 'HULU', -999), ...each(MO, 'HULU', -1799)]).alerts.map(a => a.type), ['twice']);
+  const gym = each(MO, 'TOWN GYM', -2500), id = subsOf(gym).list[0].id, st = c => { const r = subsOf(gym, '2026-06-20', [{ id, t: 'sub', del: false, cancelled: c }]); return [r.list[0].state, r.alerts.map(a => a.type).join()]; };
+  eq(st('2026-05-20'), ['charging', 'charging']); eq(st('2026-06-10'), ['waiting', '']); eq(subsOf(gym, '2026-08-01', [{ id, t: 'sub', del: false, cancelled: '2026-06-10' }]).list[0].state, 'stopped'); eq(subsOf(gym, '2026-08-01').list.length, 0);
+});
+await t('the month by month and day by day figures match the ledger', () => {
+  const h2 = household([{ id: 'g', t: 'group', name: 'Food' }, { id: 'c', t: 'cat', name: 'Food', kind: 'expense', group: 'g' }, { id: 'i', t: 'cat', name: 'Pay', kind: 'income' }, ...[['2026-05-31', -700, 'c'], ['2026-06-01', -500, 'c'], ['2026-06-03', 200, 'c'], ['2026-06-03', 9000, 'i'], ['2026-06-04', -50, '']].map((x, i) => ({ id: 'q' + i, t: 'txn', del: false, date: x[0], desc: 'x', amt: x[1], cat: x[2], acct: 'a', seq: i }))]);
+  eq(trend(h2, 2, '2026-06-05'), [{ month: '2026-05', got: 0, spent: 700, groups: { g: 700 } }, { month: '2026-06', got: 9000, spent: 350, groups: { g: 300, none: 50 } }]); eq(pace(h2, '2026-06', '2026-06-05'), [500, 500, 300, 350, 350]);
 });
 done('core');

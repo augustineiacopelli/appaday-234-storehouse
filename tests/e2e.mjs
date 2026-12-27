@@ -121,7 +121,7 @@ await t('a fresh copy is compared and caught up', async () => {
 
 // ---------- the tour and every screen on the sample ----------
 await part('sample', async () => {
-const SCREENS = 'home activity budget plan accounts balances more review rules flags bills goals debt reports payroll notes statement settings people categories sharing email backup setup import movein compare'.split(' ');
+const SCREENS = 'home charts activity budget plan accounts balances more review rules flags bills subs goals debt reports payroll notes statement settings people categories sharing email backup setup import movein compare'.split(' ');
 const sweep = async (width, scheme) => {
   const q = await open({ width, scheme, url: '?sample=1' });
   for (const r of SCREENS) {
@@ -134,7 +134,7 @@ const sweep = async (width, scheme) => {
 await t('every screen fits, has a heading and full-size targets, at two widths in light and dark', () => Promise.all([sweep(375, 'light'), sweep(375, 'dark'), sweep(1280, 'light'), sweep(1280, 'dark')]));
 await t('the tour runs to the end with no account, and leaves nothing behind', async () => {
   const q = await open(); await tap(q, /Take the tour/); await q.waitForSelector('.tour');
-  for (let i = 1; i < 13; i++) { ok((await q.locator('.tour').innerText()).includes(`${i} of 13`)); await q.locator('.tour').getByRole('button', { name: 'Next' }).click(); await q.waitForTimeout(80); }
+  for (let i = 1; i < 15; i++) { ok((await q.locator('.tour').innerText()).includes(`${i} of 15`)); await q.locator('.tour').getByRole('button', { name: 'Next' }).click(); await q.waitForTimeout(80); }
   await q.locator('.tour').getByRole('button', { name: 'Start my own' }).click(); await q.waitForTimeout(100); ok((await main(q)).includes('Start your household')); eq(await q.evaluate(() => new Promise(r => { const o = indexedDB.open('appaday-234'); o.onsuccess = async () => { let n = 0; for (const s of o.result.objectStoreNames) n += await new Promise(g => { const c = o.result.transaction(s).objectStore(s).count(); c.onsuccess = () => g(c.result); }); r(n); }; })), 0); await q.context().close();
 });
 await t('the keyboard can open, change and close a form', async () => {
@@ -143,6 +143,13 @@ await t('the keyboard can open, change and close a form', async () => {
 });
 
 await part('sample', async () => {
+await t('subscriptions: findings, marking one cancelled, moving one, and the charts read by keyboard', async () => {
+  const q = await open({ width: 1366, url: '?sample=1' }); await go(q, 'subs'); let s = await main(q); for (const w of ['4 worth checking', 'You marked this cancelled', '2 separate charges', 'Went from $15.99 to $18.99', 'One of 3 video services']) ok(s.includes(w), w);
+  await q.locator('main button.row').filter({ hasText: 'Photo Cloud' }).click(); await q.locator('dialog').getByRole('button', { name: 'Cancel it' }).click(); ok((await q.getByRole('link', { name: 'Search for steps' }).getAttribute('href')).endsWith('photo%20cloud%20storage%20subscription')); await q.locator('dialog').getByRole('button', { name: 'I cancelled it' }).click(); await q.waitForTimeout(150); ok(/cancelled, watching/.test(await main(q)));
+  await q.locator('main li').filter({ hasText: '2 separate charges' }).getByRole('button', { name: 'fine' }).click(); await q.waitForTimeout(150); ok((await main(q)).includes('3 worth checking'));
+  await q.locator('main button.row').filter({ hasText: 'Home Team' }).click(); await q.locator('dialog').getByRole('button', { name: 'Not a subscription' }).click(); await q.waitForTimeout(150); ok((await main(q)).includes('2 worth checking'));
+  await go(q, 'charts'); eq(await q.locator('main .chart svg').count(), 5); for (const c of await q.locator('main .chart').all()) { await c.locator('svg').focus(); await q.keyboard.press('ArrowLeft'); ok(/\$/.test(await c.locator('.tip').innerText())); } await q.context().close();
+});
 await t('at a laptop: drop a file, sort by typing, jump with keys, one line for each transaction', async () => {
   const q = await open({ width: 1366, url: '?sample=1' }), drop = (name, body) => q.evaluate(([n, b]) => { const d = new DataTransfer(); d.items.add(new File([b], n)); document.body.dispatchEvent(new DragEvent('drop', { dataTransfer: d, bubbles: true, cancelable: true })); }, [name, body]);
   for (const name of ['Import a file', 'Enter balances', 'Bills ahead', 'Reports']) { await q.locator('.nav').getByRole('link', { name }).click(); await q.waitForTimeout(80); eq(await q.locator('.nav [aria-current=page]').innerText(), name); }

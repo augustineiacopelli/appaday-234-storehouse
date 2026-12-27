@@ -42,10 +42,22 @@ export const csv = rows => rows.map(r => r.map(v => {
   return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }).join(',')).join('\r\n');
 
-// Month totals over time for the spending chart.
-export function monthly(h, months, today) {
-  return Array.from({ length: months }, (_, i) => {
-    const m = addMonths(today.slice(0, 7), i - months + 1), r = runReport(h, { rows: 'cat', cols: 'total', from: m + '-01', to: monthEnd(m + '-01'), show: 'spent' });
-    return { month: m, spent: r.total };
-  });
+// Money in, money out and spending by group for each of the last few months, in one pass.
+export function trend(h, months, today) {
+  const at = {}, out = Array.from({ length: months }, (_, i) => { const m = addMonths(today.slice(0, 7), i - months + 1); return (at[m] = { month: m, got: 0, spent: 0, groups: {} }); });
+  for (const t of h.txns) {
+    const m = at[t.date.slice(0, 7)]; if (!m || t.date > today) continue;
+    for (const p of partsOf(t)) {
+      const c = h.cat[p.cat]; if (c && c.kind === 'transfer') continue;
+      if (c && c.kind === 'income') { m.got += p.amt; continue; }
+      const g = c ? c.group || '' : 'none'; m.spent -= p.amt; m.groups[g] = (m.groups[g] || 0) - p.amt;
+    }
+  }
+  return out;
+}
+// What had been spent by each day of a month, from the 1st on.
+export function pace(h, month, through) {
+  const end = monthEnd(month + '-01'), days = Array(+(through < end ? through : end).slice(8)).fill(0);
+  for (const t of h.txns) if (t.date.slice(0, 7) === month && t.date <= through) for (const p of partsOf(t)) { const c = h.cat[p.cat]; if (!c || c.kind === 'expense') days[+t.date.slice(8) - 1] -= p.amt; }
+  let sum = 0; return days.map(v => (sum += v));
 }

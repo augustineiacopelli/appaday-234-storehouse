@@ -2,6 +2,7 @@
 // It is only ever held in memory. A real household's data is opened by a different path and the two never mix.
 import { addDays, addMonths, dayNum, dayStr, monthEnd } from '../core/dates.js';
 import { txnKey } from '../core/import.js';
+import { payee, subId } from '../core/subs.js';
 import { starter } from './starter.js';
 import { SCHEMA } from './schema.js';
 
@@ -18,6 +19,8 @@ export function buildSample(s, today) {
 
   for (let m = from.slice(0, 7); m <= today.slice(0, 7); m = addMonths(m, 1)) {
     s.monthly.forEach(([day, desc, amt, cat, acct, wave]) => { const swing = wave ? 1 + wave * Math.cos((+m.slice(5) - 1) / 6 * Math.PI) * 0.7 : 1; spend(`${m}-${String(day).padStart(2, '0')}`, desc, Math.round(amt * swing), cat, acct); });
+    // Each price runs from so many months ago until the next one starts.
+    s.subscriptions.forEach(([desc, day, acct, prices]) => { const p = prices.filter(([ago]) => m >= addMonths(today.slice(0, 7), -ago)).pop(); if (p) spend(`${m}-${String(day).padStart(2, '0')}`, desc, -p[1], 'subscriptions', acct); });
     // The card is paid off each month with what was charged the month before.
     const prev = addMonths(m, -1), owed = -txns.filter(t => t.acct === 'card' && t.date.slice(0, 7) === prev && t.amt < 0).reduce((a, t) => a + t.amt, 0), day = m + '-21';
     if (owed && day <= today) { spend(day, 'Everyday Card payment', -owed, 'transfer', 'checking'); spend(day, 'Payment thank you', owed, 'transfer', 'card'); }
@@ -49,6 +52,7 @@ export function buildSample(s, today) {
   add('plan', { start: addMonths(today.slice(0, 7), -9) + '-01', income: s.plan.income, surplus: s.plan.surplus, lines });
   s.rules.forEach(([pattern, cat], i) => add('rule', { pattern, match: 'contains', cat: 'c-' + cat, priority: (i + 1) * 10, on: true, note: '' }));
   s.flags.forEach(([name, patterns, yellow, red, person]) => add('flag', { name, patterns, match: 'contains', yellow, red, person, on: true }));
+  s.subscriptions.filter(x => x[4]).forEach(([desc, , acct, , ago]) => add('sub', { cancelled: d(ago) }, subId(payee(desc) + '|' + acct)));
   s.goals.forEach(([name, target, acct, days], i) => add('goal', { name, target, acct, by: addDays(today, days), order: i }));
   add('ai', { date: today, ...s.summary }, 'ai');
   s.notes.forEach((text, i) => add('note', { text, from: i ? '' : d(6), to: i ? '' : addDays(today, 25) }));

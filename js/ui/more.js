@@ -12,8 +12,8 @@ import { COLS, ROWS, csv, runReport } from '../core/reports.js';
 import { versionOn } from '../core/budget.js';
 
 const MENU = [['Sort and check', [['#/review', 'Review', 'Things without a category, and things worth a second look'], ['#/rules', 'Category rules', 'How new transactions are sorted'], ['#/flags', 'Spending to watch', 'Limits on things like coffee or online shopping']]],
-  ['Look ahead', [['#/bills', 'Bills and forecast', 'What is coming and how low checking may go'], ['#/goals', 'Savings goals', ''], ['#/debt', 'Debt payoff', 'When each debt ends, and what extra money does']]],
-  ['Look back', [['#/reports', 'Reports', 'Any categories, accounts or people over any period'], ['#/payroll', 'Payroll', 'Pay, taxes and deductions'], ['#/statement', 'Financial statement', 'What you own and owe, ready to print']]],
+  ['Look ahead', [['#/bills', 'Bills and forecast', 'What is coming and how low checking may go'], ['#/subs', 'Subscriptions', 'What renews, what went up, and what charges twice'], ['#/goals', 'Savings goals', ''], ['#/debt', 'Debt payoff', 'When each debt ends, and what extra money does']]],
+  ['Look back', [['#/charts', 'Charts', 'The month, the year and where the money goes, in pictures'], ['#/reports', 'Reports', 'Any categories, accounts or people over any period'], ['#/payroll', 'Payroll', 'Pay, taxes and deductions'], ['#/statement', 'Financial statement', 'What you own and owe, ready to print']]],
   ['Your household', [['#/notes', 'Household notes', 'Background for the AI summary'], ['#/tour', 'Take the tour', ''], ['#/movein', 'Move in from a spreadsheet', 'Bring years of history from Excel or Google Sheets'], ['#/compare', 'Compare with a spreadsheet', 'Check the two agree while you run both'], ['#/settings', 'Settings', 'People, categories, sharing, email, backup']]]];
 export const more = () => h('div', null, head('More'), h('div', { class: 'cols' }, MENU.map(([t, list]) => panel(t, '', rows(list.map(([href, name, sub]) => h('li', null, h('a', { class: 'row', href }, h('span', { class: 'l' }, name, sub && h('span', { class: 'soft' }, sub))))))))));
 

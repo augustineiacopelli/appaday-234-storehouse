@@ -8,6 +8,7 @@ import { budgetTable } from './budget.js';
 import { balances, mainAcct, netSeries } from './balances.js';
 import { cashBills, everyday, forecast, occurrences } from './forecast.js';
 import { flagged, review } from './review.js';
+import { findSubs } from './subs.js';
 
 export const catLabel = (h, t) => (isSplit(t) ? 'Split: ' : '') + [...new Set(partsOf(t).map(p => catName(h, p.cat)))].join(', ');
 
@@ -30,7 +31,7 @@ export function buildReport(h, today, opts = {}) {
   const line = a => { const e = bal.basis(a.id, today); return { name: a.name + (a.owed ? ', owed' : ''), cents: value(a), note: a.live ? 'Moves with imports' : `As of ${shortDate(e.date)}` }; };
   const past = h.txns.filter(t => t.date >= addDays(today, -3) && t.date < today).reverse(), last = h.txns[h.txns.length - 1];
   const newest = h.bals.reduce((d, b) => (b.date > d ? b.date : d), '');
-  const gap = month.spent - month.budget;
+  const gap = month.spent - month.budget, subs = findSubs(h, today), fresh = addDays(today, -7);
   return {
     household: h.set.household, day: today, date: `${weekday(today)}, ${shortDate(today)}`, url: opts.url || '', summaryOnly: !!h.set.email.summaryOnly,
     subject: 'Storehouse: ' + [month.budget && !h.set.email.summaryOnly ? `${usd(Math.abs(gap), true)} ${gap > 0 ? 'over' : 'under'} plan` : `report for ${shortDate(today)}`, list.length ? `${list.length} to sort` : ''].filter(Boolean).join(', '),
@@ -41,6 +42,8 @@ export function buildReport(h, today, opts = {}) {
     review: list.map(x => ({ id: x.txn.id, date: shortDate(x.txn.date), desc: x.txn.desc, amt: x.txn.amt, acct: acctName(h, x.txn.acct), why: x.why })),
     flags: flagged(h, today).filter(f => f.on).map(f => ({ name: f.flag.name, total: f.total, limit: f.limit, count: f.hits.length, red: f.red, who: (h.people.find(p => p.id === f.flag.person) || { name: 'the household' }).name })),
     over: over.map(g => { const y = yearOf[g.id] || { spent: 0, budget: 0 }; return { id: g.id, name: g.name, spent: g.spent, budget: g.budget, ySpent: y.spent, yBudget: y.budget }; }).sort((a, b) => b.spent - b.budget - a.spent + a.budget),
+    // The email mentions each finding for a week, so it does not nag.
+    subs: { count: subs.count, yearly: subs.yearly, news: subs.alerts.filter(a => a.type !== 'same' && a.date >= fresh).map(a => ({ name: a.name, text: a.text })) },
     withinCount: month.groups.length - over.length,
     bills: bills.map(b => ({ date: `${weekday(b.d).slice(0, 3)}, ${shortDate(b.d)}`, name: b.name, amt: b.amt })),
     low: ahead && { bal: ahead.low.bal, date: shortDate(ahead.low.date), through: shortDate(addDays(today, 14)) },

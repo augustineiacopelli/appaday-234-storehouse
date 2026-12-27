@@ -20,8 +20,12 @@
   "monthly": [
     [1, "Prairie Home Mortgage", -121400, "mortgage", "checking"], [3, "City Water", -6840, "water", "checking", 0.15], [5, "Plains Electric", -13900, "power", "checking", 0.3],
     [6, "Heartland Gas", -7200, "gas-heat", "checking", 0.5], [8, "Tallgrass Internet", -6500, "internet", "checking"], [9, "Meadow Mobile", -9400, "phone", "checking"], [12, "Meadowlark Insurance", -16800, "car-insurance", "checking"],
-    [15, "Family Minivan Loan", -28900, "car-payment", "checking"], [16, "Movie Stream", -1599, "subscriptions", "card"], [18, "Piano lessons", -9000, "activities", "checking"], [20, "Transfer to Emergency Savings", -140000, "transfer", "checking"],
+    [15, "Family Minivan Loan", -28900, "car-payment", "checking"], [18, "Piano lessons", -9000, "activities", "checking"], [20, "Transfer to Emergency Savings", -140000, "transfer", "checking"],
     [20, "Transfer to Vacation Savings", -15000, "transfer", "checking"], [20, "Transfer to College Fund", -45000, "transfer", "checking"], [2, "St. Brendan Parish", -20000, "giving", "checking"], [22, "Term life premium", -5400, "life-insurance", "checking"], [24, "Store Card payment", -7600, "transfer", "checking"]
+  ],
+  "subscriptions": [
+    ["Movie Stream", 16, "card", [[30, 1599], [1, 1899]]], ["Show Box Video", 9, "card", [[14, 1099]]], ["Home Team Stream", 24, "card", [[7, 999]]], ["Little Tune Music", 11, "card", [[26, 1099]]], ["Little Tune Music", 19, "checking", [[5, 1099]]],
+    ["Photo Cloud Storage", 4, "card", [[30, 299]]], ["Fit Barn Gym", 12, "checking", [[20, 2499]], 40]
   ],
   "pay": [[14, "2026-01-02", "Prairie Schools payroll", 214600, "paycheck-1", "jo", 288000, { "Federal tax": 24100, "State tax": 9800, "Social Security and Medicare": 22000, "Health plan": 9500, "Retirement": 8000 }],
     [14, "2026-01-09", "Lakeside Clinic payroll", 122500, "paycheck-2", "sam", 158000, { "Federal tax": 9900, "State tax": 4700, "Social Security and Medicare": 12100, "Retirement": 8800 }]],
@@ -30,7 +34,7 @@
     [0.17, ["Main Street Fuel", "Quick Stop Fuel"], [2900, 5400], "fuel"], [0.09, ["Big Box Store"], [2400, 15500], "household"], [0.06, ["Prairie Hardware"], [900, 9800], "home-repair"], [0.05, ["Thread and Button", "Shoe Corner"], [1900, 8800], "clothing"],
     [0.045, ["Lakeside Family Clinic", "Smile Dental"], [2500, 14500], "medical"], [0.05, ["Page Turner Books", "Bowling Lanes", "City Zoo"], [1200, 6400], "fun"], [0.025, ["Pet Pantry"], [2800, 6900], "pets"], [0.03, ["Online Bazaar"], [1100, 9200], "household"], [0.012, ["Tony's Auto and Brake"], [6900, 42000], "car-repair"]
   ],
-  "plan": { "income": 8760000, "surplus": 2236000, "committed": { "mortgage": 121400, "water": 7000, "power": 14500, "gas-heat": 7500, "internet": 6500, "phone": 9400, "car-insurance": 16800, "car-payment": 28900, "life-insurance": 5400, "activities": 9000, "giving": 20000, "subscriptions": 1600 },
+  "plan": { "income": 8760000, "surplus": 2236000, "committed": { "mortgage": 121400, "water": 7000, "power": 14500, "gas-heat": 7500, "internet": 6500, "phone": 9400, "car-insurance": 16800, "car-payment": 28900, "life-insurance": 5400, "activities": 9000, "giving": 20000, "subscriptions": 9500 },
     "discretionary": { "groceries": 0.158, "restaurants": 0.068, "fuel": 0.031, "household": 0.042, "home-repair": 0.016, "clothing": 0.014, "medical": 0.02, "fun": 0.012, "pets": 0.006, "car-repair": 0.016, "gifts": 0.01, "travel": 0.012 } },
   "rules": [["green valley", "groceries"], ["corner grocery", "groceries"], ["fuel", "fuel"], ["coffee", "restaurants"], ["online bazaar", "household"], ["clinic", "medical"], ["payroll", "paycheck-1"]],
   "flags": [["Coffee shops", ["corner cup", "bean street"], 4000, 6000, "sam"], ["Online shopping", ["online bazaar"], 15000, 25000, "jo"]],

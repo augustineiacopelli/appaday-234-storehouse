@@ -1,11 +1,11 @@
 /* Same colors as the daily email. Red is only ever for over plan or a problem, and never the only sign of it. */
 :root {
   --page: #eef2ef; --card: #ffffff; --ink: #1d2a24; --soft: #55655d; --line: #dbe3dd; --deep: #17593b; --on-deep: #ffffff; --on-deep-soft: #d5e8dc;
-  --bar: #289664; --track: #dfe7e2; --bad: #b3261e; --warn: #7d5200; --field: #f6f9f7; --edge: #7c8c84; --link: #17593b; --pick: #e2f0e8; --shade: rgba(16, 32, 24, .45);
+  --bar: #289664; --two: #3f6fc4; --track: #dfe7e2; --bad: #b3261e; --warn: #7d5200; --field: #f6f9f7; --edge: #7c8c84; --link: #17593b; --pick: #e2f0e8; --shade: rgba(16, 32, 24, .45);
   color-scheme: light dark; --side: 0px; --foot: 64px;
 }
 @media (prefers-color-scheme: dark) {
-  :root { --page: #101613; --card: #1a231e; --ink: #e8efea; --soft: #a5b5ac; --line: #2e3a33; --deep: #12402b; --on-deep-soft: #b9d3c4; --bar: #3aa876; --track: #2c3831;
+  :root { --page: #101613; --card: #1a231e; --ink: #e8efea; --soft: #a5b5ac; --line: #2e3a33; --deep: #12402b; --on-deep-soft: #b9d3c4; --bar: #3aa876; --two: #5b8def; --track: #2c3831;
     --bad: #ff9a90; --warn: #f0c06a; --field: #131b17; --edge: #74867c; --link: #7fd3a6; --pick: #1f3a2c; --shade: rgba(0, 0, 0, .6); }
 }
 * { box-sizing: border-box; }
@@ -214,6 +214,9 @@ dialog .dhead h2 { flex: 1; }
 .choice:hover { background: var(--pick); }
 .choice.main { border: 2px solid var(--bar); }
 .chart { position: relative; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 14px; color: var(--soft); margin: 8px 0 2px; }
+.legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+.legend i.dash { height: 0; width: 18px; border-top: 2px dashed var(--edge); border-radius: 0; vertical-align: 4px; }
 .chart svg { display: block; width: 100%; height: auto; overflow: visible; touch-action: pan-y; }
 .chart text { fill: var(--soft); font-size: 12px; }
 .chart text.v { fill: var(--ink); font-weight: 700; }

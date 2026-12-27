@@ -23,6 +23,8 @@ Storehouse is Day 234 of [AppADay](https://augustineiacopelli.github.io/appaday/
 - **Plans** with fixed monthly costs and flexible shares of income. When life changes you start a new version, and earlier months keep the plan they had. New Year needs no rollover.
 - **Tracks** every account, card, loan, house and car. Checking and cards follow your imports. The rest is typed on one quick screen. Net worth adds itself up.
 - **Looks ahead** at bills, paychecks, the lowest checking should go, savings goals, and when each debt ends.
+- **Finds subscriptions** in your own transactions, on your device: what they add up to, price rises, one company charging twice, and a charge after you cancelled. It shows you how to cancel but cannot do it for you.
+- **Draws the picture** on one Charts page: this month against last month, money in and out, where it went, net worth, and checking for the next six weeks.
 - **Answers questions** with reports by category, person, account or month, to print or save.
 - **Splits** one purchase across several categories.
 - **Prints** a personal financial statement. Social Security numbers are typed at the moment of printing and never saved, sent or synced.
@@ -35,7 +37,7 @@ Storehouse is Day 234 of [AppADay](https://augustineiacopelli.github.io/appaday/
 - **Your passphrase** locks the household on this device. Everything stored in the browser is encrypted with it. Forget it and you need a backup file or a shared copy.
 - **If you share**, the data goes to a Firebase project in your own Google account. Only the Google addresses you list can open it. Google stores it encrypted, but it is not end-to-end encrypted: the project's owner can read it in the Firebase console. The passphrase protects the copy on each device, not the shared one.
 - **If you use the email**, a script in your own Google account keeps a readable copy of the household in your own Drive.
-- **If you use the AI summary**, the figures and the last 28 days of transactions go to Anthropic with your own key. The app shows you exactly what is sent before the first time.
+- **If you use the AI summary**, the figures, the last 28 days of transactions and your list of subscriptions go to Anthropic with your own key. The app shows you exactly what is sent before the first time.
 
 ## Quick start
 
@@ -50,6 +52,8 @@ To keep it on your phone, open it there and use **Save to phone**.
 ## On a computer and on a phone
 
 ![Activity on a laptop](docs/laptop.png)
+
+![Charts on a laptop](docs/charts.png)
 
 A computer suits the daily work. The side menu keeps importing, balances and review one click away, each transaction takes one line, and you can drop a bank file anywhere on the page. Press `/` to search and `N` to add a transaction. In a category list, type the first letters and press Tab.
 

@@ -4,6 +4,7 @@ import { db, view } from '../state.js';
 
 const STOPS = [
   ['#/home', 'Meet the Harpers, an invented family', 'Home answers the first question: how is the month going? Under it are checking, net worth, and anything that needs you.'],
+  ['#/charts', 'The whole picture', 'This month against last month, money in and out, where it went, and where checking is headed. Point at a chart to read it.'],
   ['#/activity', 'Every transaction, every year', 'Search a shop, an amount or a date. Tap a category to change it, and Storehouse offers to do the same next time.'],
   ['#/import', 'Bring in a file from any bank', 'Choose a download or paste rows. You see what is new before anything is saved, repeats are skipped, and pending charges wait until they post.'],
   ['#/review', 'A short list of things to check', 'Missing categories come first. Then large credits and possible duplicates, which you can mark as fine.'],
@@ -11,6 +12,7 @@ const STOPS = [
   ['#/plan', 'A plan that lasts for years', 'Fixed costs get a monthly amount. The rest gets a share of income. When life changes, start a new version and the old months stay as they were.'],
   ['#/accounts', 'What you own and owe', 'Checking and cards follow your imports. Everything else is typed on one quick screen. Net worth adds itself up.'],
   ['#/bills', 'What is coming', 'Bills and paychecks by date, and the lowest checking should go. Regular charges are spotted for you.'],
+  ['#/subs', 'Subscriptions, found for you', 'What renews and what it adds up to. The Harpers have one price rise, one service charging twice, and a gym that kept charging after they cancelled.'],
   ['#/debt', 'When each debt ends', 'Compare highest rate first with smallest first, and see what a little extra each month saves.'],
   ['#/reports', 'Ask your own questions', 'Choose rows, columns and dates, then print it or save it as a file.'],
   ['#/sharing', 'Both of you, on your own phones', 'This is a sample of how sharing looks. For real, it uses a free Firebase project you own, and only accounts you approve get in.'],

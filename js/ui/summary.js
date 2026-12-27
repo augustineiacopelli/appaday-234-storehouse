@@ -7,7 +7,7 @@ import { factsText } from '../core/facts.js';
 export const aiReady = () => hasKey();
 const facts = () => factsText(db.h, report(), today());
 export function whatIsSent(then) {
-  dialog('What Claude is sent', close => h('div', { class: 'stack' }, h('p', null, 'These figures and the last 28 days of transactions go from this device to Anthropic with your own key. Names of accounts and shops are included. Social Security numbers and sign-in details are never part of Storehouse\'s data.'), h('pre', { class: 'code', tabindex: 0 }, facts()), h('div', { class: 'btns' }, typeof then === 'function' && btn('Send it', () => { close(); db.setSecret('aiShown', true); then(); }, 'main'), btn('Close', close))));
+  dialog('What Claude is sent', close => h('div', { class: 'stack' }, h('p', null, 'These figures and the last 28 days of transactions, and your list of subscriptions, go from this device to Anthropic with your own key. Names of accounts and shops are included. Social Security numbers and sign-in details are never part of Storehouse\'s data.'), h('pre', { class: 'code', tabindex: 0 }, facts()), h('div', { class: 'btns' }, typeof then === 'function' && btn('Send it', () => { close(); db.setSecret('aiShown', true); then(); }, 'main'), btn('Close', close))));
 }
 export async function summarize(button) {
   if (!db.secret('aiShown')) { whatIsSent(() => summarize(button)); return; }
