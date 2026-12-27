@@ -117,6 +117,9 @@ export function download(name, content, type = 'text/plain') {
   const url = URL.createObjectURL(content instanceof Blob ? content : new Blob([content], { type })), a = h('a', { href: url, download: name });
   document.body.append(a); a.click(); a.parentNode.removeChild(a); setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
+// An iPhone keeps a Home Screen app's data apart from Safari's, and a link always opens in the browser.
+export const onHomeScreen = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+export const isApple = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 export async function copy(text, done = 'Copied') { try { await navigator.clipboard.writeText(text); toast(done); return true; } catch (e) { toast('Copying is blocked here. Select the text and copy it yourself.'); return false; } }
 export function pickFile(accept, onfile) {
   const i = h('input', { type: 'file', accept, class: 'sr', 'aria-label': 'Choose a file' });

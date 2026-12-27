@@ -4,6 +4,7 @@ import { db, isSample, sync, today, view } from '../state.js';
 import { readConfig, signIn, tokens } from '../data/auth.js';
 import { canRead, canWrite, goodEmail, invite, probe, refusedKind, rulesText } from '../data/sync.js';
 import { fullDate } from '../core/dates.js';
+import { qrPicture } from './qr.js';
 
 export const GUIDE = 'https://github.com/augustineiacopelli/appaday-234-storehouse#';
 export const guide = (anchor, label = 'Read this part of the guide') => h('a', { class: 'tall', href: GUIDE + anchor, target: '_blank', rel: 'noopener' }, label);
@@ -14,6 +15,22 @@ const put = async more => { await db.setSecret('share', { ...draft(), ...more })
 const listKey = s => (s.emails || []).slice().sort().join(' ');
 const passed = (s, k) => !!s.tested && s.tested[k] === listKey(s) && !!listKey(s);
 export const inviteLink = c => `${location.href.split('#')[0]}#/join?join=${invite(c)}`;
+
+// Opens a filled-in message in the person's own mail app. Storehouse sends nothing itself.
+export function inviteMail(link, to = '') {
+  const text = ['Here is the link to join our household in Storehouse:', link, '',
+    'On an iPhone or iPad:', '1. Copy the link above.', `2. Open ${link.split('#')[0]} in Safari. Tap Share, then Add to Home Screen.`, '3. Open Storehouse from its new icon, choose Join my household, and paste the link.', '4. Choose a passphrase for that device, then sign in with Google.', '',
+    'On a computer or an Android phone:', '1. Open the link.', '2. Choose a passphrase for that device, then sign in with Google.', '',
+    'Use the Google account that was approved. The link alone does not let anyone in.'].join('\r\n');
+  return `mailto:${encodeURIComponent(to).replace(/%40/g, '@')}?subject=${encodeURIComponent('Join our household in Storehouse')}&body=${encodeURIComponent(text)}`;
+}
+function invitePanel(s) {
+  const link = inviteLink(s.config), others = (s.emails || []).filter(e => e !== s.email), code = qrPicture(link, 'QR code of the invite link');
+  return panel('Add a phone, a computer or a person', 'Each device joins once. It needs a passphrase of its own and an approved Google account. The invite holds no passphrase and does not let anyone in by itself.',
+    h('div', { class: 'invite' }, code, h('div', null, h('p', null, code ? 'Point the other device\'s camera at this code, or send the link.' : 'This link is too long for a QR code, so send it instead.'),
+      h('div', { class: 'btns' }, h('a', { class: 'btn main', href: inviteMail(link, others.length === 1 ? others[0] : '') }, 'Email invite'), btn('Copy the invite link', () => copy(link, 'Link copied')), navigator.share && btn('Share it', () => navigator.share({ title: 'Our Storehouse household', url: link }).catch(() => {}))),
+      h('p', { class: 'soft gap' }, 'On an iPhone or iPad, the join page explains how to use Storehouse from the Home Screen.'))));
+}
 
 let busy = '', said = null;
 const say = (ok, text) => { said = { ok, text }; view.redraw(); };
@@ -57,7 +74,7 @@ export function sharing() {
   const s = draft(), note = said && h('p', { role: 'status', class: 'gap strong' + (said.ok ? '' : ' bad') }, said.text), b = (name, label, job, kind) => btn(busy === name ? 'Working...' : label, job, kind, { disabled: !!busy });
   if (s.ready) return h('div', null, crumbs('Settings', '#/settings'), head('Sharing'),
     panel(sync.text, `Signed in as ${s.email}. ${db.waiting ? `${db.waiting} changes waiting to send. ` : ''}${sync.last ? `Last checked ${new Date(sync.last).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.` : ''}`, sync.state === 'bad' && h('p', { class: 'bad' }, sync.detail), note, h('div', { class: 'btns' }, btn('Sync now', () => sync.run(), 'main'), b('again', 'Sign in again', () => work('again', async () => { const who = await signIn(s.config); await put({ email: who.email, refresh: who.refresh }); await sync.connect(); })))),
-    panel('Invite someone', 'They open this link on their own phone, choose a passphrase of their own, and sign in with an approved Google account. The link holds no password; the approved list is what lets them in.', h('div', { class: 'btns' }, btn('Copy the invite link', () => copy(inviteLink(s.config), 'Link copied'), 'main'), navigator.share && btn('Share it', () => navigator.share({ title: 'Our Storehouse household', url: inviteLink(s.config) }).catch(() => {})))),
+    invitePanel(s),
     s.emails && s.emails.length > 0 && panel('Approved Google accounts', 'To add or remove someone, change the list and publish the new rules in Firebase. Someone removed there is refused from then on, but keeps what their device already has.', rows(s.emails.map(e => row(e))), h('div', { class: 'btns' }, btn('Change the list', () => ask('Change who can open the household?', 'Sharing pauses on this device until the new rules are published and tested.', 'Change', async () => { sync.stop(); await put({ ready: false, paused: true }); })))),
     panel('Stop sharing here', 'This device keeps its copy and stops sending and receiving.', btn('Stop sharing', () => ask('Stop sharing on this device?', 'Changes made here will no longer reach the others.', 'Stop', async () => { sync.stop(); await db.setSecret('share', null); view.redraw(); }, true), 'danger')));
 
@@ -79,7 +96,7 @@ export function sharing() {
       s.config && s.emails.length > 0 && step(false, 'Turn it on', h('p', { class: 'soft' }, 'Uploads this device\'s household, then keeps every device up to date.'), btn(busy === 'on' ? 'Working...' : 'Start sharing', turnOn, 'main', { disabled: !all || !!busy })))));
 }
 function sampleSharing() {
-  return h('div', null, crumbs('Settings', '#/settings'), head('Sharing (sample)'), panel('This is what sharing looks like', 'Nothing here is connected. With your own household, both of you see the same figures on your own phones, and each change shows up on the other within about a minute.'),
+  return h('div', null, crumbs('Settings', '#/settings'), head('Sharing (sample)'), panel('This is what sharing looks like', 'Nothing here is connected. With your own household, a QR code or an email adds each new device, both of you see the same figures on your own phones, and each change shows up on the other within about a minute.'),
     panel('Up to date', 'Signed in as jo@example.com. Last checked just now.', h('h3', { class: 'gap' }, 'Lately'), rows(row('Sam sorted 4 transactions', null, `${fullDate(today())}, from their phone`), row('Jo entered 6 balances', null, 'Yesterday'), row('Jo and Sam changed the same purchase', null, 'Jo set the category and Sam added a note. Both were kept.')), h('h3', { class: 'gap' }, 'Approved Google accounts'), rows(row('jo@example.com'), row('sam@example.com'))),
     panel('How it works', 'Your data lives in a free Firebase project you own. Only the Google accounts you approve can open it, and Storehouse proves strangers are refused before anything is uploaded.', h('p', null, guide('share-with-a-spouse', 'Read the full guide'))));
 }

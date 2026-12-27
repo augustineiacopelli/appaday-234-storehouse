@@ -78,7 +78,9 @@ export function rulesText(template, emails) {
 }
 export const goodEmail = e => /^[^\s@"<>()]+@[^\s@"<>()]+\.[^\s@"<>()]+$/.test(e.trim());
 // The invite carries only the project settings, which Firebase treats as public. The rules are what keep people out.
-export const invite = config => btoa(JSON.stringify([config.apiKey, config.authDomain, config.projectId])).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+// The usual sign-in address is left out, because a shorter link makes a QR code that is easier to scan.
+const usual = projectId => `${projectId}.firebaseapp.com`;
+export const invite = config => btoa(JSON.stringify([config.apiKey, config.authDomain === usual(config.projectId) ? 0 : config.authDomain, config.projectId])).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 export function readInvite(s) {
-  try { const m = /(?:join=)?([\w-]{20,})\s*$/.exec(s.trim()), [apiKey, authDomain, projectId] = JSON.parse(atob(m[1].replace(/-/g, '+').replace(/_/g, '/'))); return apiKey && authDomain && projectId ? { apiKey, authDomain, projectId } : null; } catch (e) { return null; }
+  try { const m = /(?:join=)?([\w-]{20,})\s*$/.exec(s.trim()), [apiKey, authDomain, projectId] = JSON.parse(atob(m[1].replace(/-/g, '+').replace(/_/g, '/'))); return apiKey && projectId ? { apiKey, authDomain: authDomain || usual(projectId), projectId } : null; } catch (e) { return null; }
 }

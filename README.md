@@ -91,7 +91,15 @@ Plan on 15 to 20 minutes, once, on a computer. In Storehouse open **Settings, Sh
 5. **List who may open it.** One Google address on each line. Include your own.
 6. **Publish the rules.** Storehouse writes them with your addresses filled in. In Firestore Database, open the Rules tab, replace everything there, and choose Publish.
 7. **Run the three tests.** Nobody signed in must be refused, you must be let in, and a Google account that is not on the list must be refused. Nothing is uploaded until all three pass.
-8. **Send the invite.** The other person opens the link on their phone, chooses a passphrase of their own, and signs in.
+8. **Add the other devices.** See below.
+
+### Adding a phone, a computer or a person
+
+Once sharing is on, **Settings, Sharing** shows a QR code to scan. **Email invite** opens a filled-in message in your own mail app, and the link can also be copied or shared. Your own second device joins the same way as another person's. Each device chooses a passphrase of its own and signs in with an approved Google account. The QR code is drawn on your device. The invite holds only the Firebase project's settings, never a passphrase, and does not let anyone in by itself.
+
+**On an iPhone or iPad, add Storehouse to the Home Screen before joining.** Apple keeps a Home Screen app's data apart from Safari's, and a scanned link always opens in the browser. The join page walks through it: copy the invite, add Storehouse to the Home Screen, open it from the icon, choose **Join my household**, and paste. To use it only in Safari, join right there.
+
+Your Claude key, colors and card layout stay on each device, so set those again on a new one.
 
 **What it costs.** Firebase's free plan allows 20,000 saved changes and 50,000 reads a day. A normal day uses a few hundred. A first upload of more than 20,000 records pauses at the limit and carries on the next day by itself.
 

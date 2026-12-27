@@ -1,5 +1,5 @@
 // The first visit, the lock screen, and the setup steps that a new household works through.
-import { btn, field, go, h, head, crumbs, linkBtn, panel, pickFile, toast } from './parts.js';
+import { btn, copy, field, go, h, head, isApple, onHomeScreen, crumbs, linkBtn, panel, pickFile, toast } from './parts.js';
 import { db, isSample, sync, today, view } from '../state.js';
 import { newId } from '../data/db.js';
 import { starter } from '../data/starter.js';
@@ -72,13 +72,16 @@ export function start() {
 }
 export function join(args) {
   let conf = args.join ? readInvite(args.join) : null, get, box;
-  return lone('Join your household', conf ? `This link opens the household kept in ${conf.projectId}. Choose a passphrase for this device, then sign in with the Google account that was approved.` : 'Paste the invite link you were sent. It comes from Settings, Sharing on the first person\'s device.', f => { if (!conf) { box = field({ k: 'link', label: 'Invite link' }, ''); f.append(box.wrap); } get = passFields(f); }, 'Sign in with Google', async () => {
+  const page = lone('Join your household', conf ? `This link opens the household kept in ${conf.projectId}. Choose a passphrase for this device, then sign in with the Google account that was approved.` : 'Paste the invite link you were sent. It comes from Settings, Sharing on the first person\'s device.', f => { if (!conf) { box = field({ k: 'link', label: 'Invite link' }, ''); f.append(box.wrap); } get = passFields(f); }, 'Sign in with Google', async () => {
     if (!conf) { conf = readInvite(box.el.value); if (!conf) return 'That does not look like a Storehouse invite link.'; }
     const p = get(); if (p.error) { p.el.focus(); return p.error; }
     const who = await signIn(conf), k = await canRead(probe({ config: conf, email: who.email, id: who.id }));
     if (k !== 'allowed') return k === 'refused' || k === 'signin' ? `${who.email} is not on the approved list. Ask the person who invited you to add it and publish the rules again.` : 'The household could not be reached. Try again in a minute.';
     await db.create(p.pass, []); await db.setSecret('share', { config: conf, email: who.email, refresh: who.refresh, emails: [], ready: true, cursor: null }); location.hash = '#/home'; toast('You are in. The history is on its way.'); await sync.connect();
   });
+  if (conf && isApple() && !onHomeScreen()) page.querySelector('form').before(h('section', { class: 'panel gap' }, h('h2', null, 'Want Storehouse on your Home Screen?'), h('p', { class: 'soft' }, 'Do that first. The Home Screen app keeps its own data, so joining here would not carry over to it.'),
+    h('ol', { class: 'steps' }, h('li', null, 'Copy the invite.', h('div', { class: 'btns' }, btn('Copy the invite link', () => copy(location.href, 'Link copied'), 'main'))), h('li', null, 'Tap Share, then Add to Home Screen.'), h('li', null, 'Open Storehouse from its new icon, choose Join my household, and paste.')), h('p', { class: 'soft' }, 'To use it only in this browser, carry on below.')));
+  return page;
 }
 export function locked() {
   const p = field({ k: 'pass', label: 'Passphrase', type: 'password', props: { autocomplete: 'current-password', autofocus: true } });

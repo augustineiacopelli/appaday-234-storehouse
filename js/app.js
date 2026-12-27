@@ -1,5 +1,5 @@
 // Start-up, the frame around every screen, and the router.
-import { h, icon, toast, btn, linkBtn } from './ui/parts.js';
+import { h, icon, toast, btn, linkBtn, onHomeScreen } from './ui/parts.js';
 import { db, isSample, report, sync, view } from './state.js';
 import { courier } from './ui/courier.js';
 import { home } from './ui/home.js';
@@ -67,7 +67,8 @@ function render() {
     root.replaceChildren(h('header', { class: 'top', style: 'padding-left:0' }, h('div', null, portfolio(), h('div', { class: 'name' }, h('strong', null, 'Storehouse')))), h('main', { style: 'min-height:calc(100dvh - 130px)' }, out), footer());
   } else {
     // An invite opened on a device that already has a household leads to Sharing, not to a second copy.
-    const r = ROUTES[name === 'join' ? 'sharing' : name] || ROUTES.home;
+    // A Home Screen icon can remember the invite it was made from, so there it leads Home.
+    const r = ROUTES[name === 'join' ? (onHomeScreen() ? 'home' : 'sharing') : name] || ROUTES.home;
     root.replaceChildren(...frame(r[0](args), r[1]).filter(Boolean));
   }
   if (fresh) {

@@ -16,8 +16,8 @@ const server = http.createServer((q, s) => { const f = path.join(ROOT, decodeURI
 const browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
 const STUB = { 'save.js': '', 'models.js': 'window.AppModels={get:async()=>"test-model",fill(){},effort:()=>null};', 'keys.js': 'window.AppKeys={has:()=>false,get:async()=>"",mountSettings(){}};' };
 const problems = [], outside = []; let last = null;
-async function open({ width = 375, scheme = 'light', url = '', stub = STUB, cloud = null } = {}) {
-  const c = await browser.newContext({ viewport: { width, height: width < 600 ? 812 : 900 }, colorScheme: scheme, acceptDownloads: true, timezoneId: 'America/Chicago' });
+async function open({ width = 375, scheme = 'light', url = '', stub = STUB, cloud = null, agent } = {}) {
+  const c = await browser.newContext({ userAgent: agent, viewport: { width, height: width < 600 ? 812 : 900 }, colorScheme: scheme, acceptDownloads: true, timezoneId: 'America/Chicago' });
   await c.route(u => u.hostname !== 'localhost', r => {
     const u = new URL(r.request().url());
     if (u.hostname === 'augustineiacopelli.github.io') { const n = u.pathname.split('/').pop(); return r.fulfill({ status: 200, body: stub[n] || '', contentType: n.endsWith('.js') ? 'text/javascript' : 'application/json' }); }
@@ -228,8 +228,17 @@ await t('sharing starts only after a stranger is refused and you are let in', as
   await row(a, 'Nobody signed in').click(); await said(a, 'was refused.'); ok(await a.getByRole('button', { name: 'Start sharing' }).isDisabled());
   await row(a, 'not on the list').click(); await said(a, 'choose an account that is not'); who = 'nosy@example.com'; await row(a, 'not on the list').click(); await said(a, 'Refused. nosy@example.com');
   await row(a, 'You').first().click(); await said(a, 'nosy@example.com is not on the approved list'); who = 'pat@example.com'; await row(a, 'You').first().click(); await said(a, 'pat@example.com can open the household');
-  eq(fire.docs.size, 0); await tap(a, 'Start sharing'); await said(a, 'Invite someone'); await sync(a); ok(fire.docs.size > 40, String(fire.docs.size));
+  eq(fire.docs.size, 0); await tap(a, 'Start sharing'); await said(a, 'Add a phone, a computer or a person'); await sync(a); ok(fire.docs.size > 40, String(fire.docs.size));
   invite = await a.evaluate(async () => (await import('./js/ui/sharing.js')).inviteLink((await import('./js/state.js')).db.secret('share').config));
+});
+await t('the invite is a QR code and a filled-in email, and neither holds a passphrase', async () => {
+  const d = await a.locator('svg.qr path').getAttribute('d'), n = +(await a.locator('svg.qr').getAttribute('viewBox')).split(' ')[2] - 8, { qr } = await import('../js/ui/qr.js'); eq(d.split('M').length - 1, qr(invite).flat().filter(Boolean).length); eq(n, qr(invite).length);
+  const mail = new URL(await a.getByRole('link', { name: 'Email invite' }).getAttribute('href')), body = mail.searchParams.get('body'); eq(mail.pathname, 'sam@example.com'); ok(body.split('\r\n').includes(invite)); ok(body.includes('Add to Home Screen')); ok(!body.includes(PASS) && !invite.includes(PASS));
+  for (const w of [375, 1366]) { await a.setViewportSize({ width: w, height: 812 }); eq(await a.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0); } await a.setViewportSize({ width: 375, height: 812 });
+});
+await t('on an iPhone the invite explains the Home Screen first, and a pasted link joins', async () => {
+  const c = await open({ cloud, url: '#' + invite.split('#')[1], agent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1' }); ok((await main(c)).includes('Want Storehouse on your Home Screen?')); eq(await c.locator('main button, main .btn').evaluateAll(l => l.filter(x => x.getBoundingClientRect().height < 43.5).length), 0);
+  await c.exposeFunction('whoSigns', () => 'sam@example.com'); await go(c, 'join'); ok(!(await main(c)).includes('Home Screen?')); await c.getByLabel('Invite link').fill(invite); await c.getByLabel('Choose a passphrase').fill(PASS); await c.getByLabel('Type it again').fill(PASS); await tap(c, 'Sign in with Google'); await c.waitForSelector('.nav'); await sync(c); eq((await state(c)).cats, (await state(a)).cats); await c.context().close();
 });
 let b;
 await t('someone not on the list cannot join, and someone on it gets the whole household', async () => {

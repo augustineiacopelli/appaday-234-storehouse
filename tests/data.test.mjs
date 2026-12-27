@@ -41,7 +41,7 @@ await t('a newer household arriving by sync is refused before anything changes',
 });
 await t('settings block, invite, rules text', () => {
   const c = readConfig('const firebaseConfig = {\n  apiKey: "AIzaTest_1",\n  authDomain: "demo-x.firebaseapp.com",\n  projectId: "demo-x",\n  storageBucket: "s" };');
-  eq(c, { apiKey: 'AIzaTest_1', authDomain: 'demo-x.firebaseapp.com', projectId: 'demo-x' }); eq(readConfig('hello'), null); eq(readInvite('https://a.b/c/#/welcome?join=' + invite(c)), c); eq(readInvite('nonsense nonsense nonsense'), null);
+  eq(c, { apiKey: 'AIzaTest_1', authDomain: 'demo-x.firebaseapp.com', projectId: 'demo-x' }); eq(readConfig('hello'), null); eq(readInvite('https://a.b/c/#/welcome?join=' + invite(c)), c); eq(readInvite(invite({ ...c, authDomain: 'login.example.com' })).authDomain, 'login.example.com'); eq(readInvite('nonsense nonsense nonsense'), null);
   eq(rulesText('in [__EMAILS__]', ['Jo@X.com ', "o'b\\@x.com"]), "in ['jo@x.com', 'o\\'b\\\\@x.com']"); ok(goodEmail('a@b.co')); ok(!goodEmail('a"@b.co')); ok(!goodEmail('ab.co'));
 });
 await t('ID tokens are reused, renewed, and a dead sign-in says so', async () => {
