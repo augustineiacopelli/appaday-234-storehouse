@@ -42,7 +42,7 @@ const footer = () => h('p', { class: 'foot' }, 'Storehouse is part of ', h('a', 
 const portfolio = () => h('a', { href: PORTFOLIO, 'aria-label': 'AppADay portfolio', title: 'AppADay portfolio' }, icon('portfolio'));
 
 function banner() {
-  if (isSample()) return h('div', { class: 'note' }, h('span', null, 'A sample household. Nothing here is real, and changes are not kept.'), btn(status === 'locked' ? 'Open my own' : 'Start my own', () => { endTour(); db.leaveSample(); location.hash = status === 'locked' ? '#/' : '#/start'; }, 'main small'));
+  if (isSample()) return h('div', { class: 'note' }, h('span', null, 'A sample household. Nothing here is real, and changes are not kept.'), btn(status === 'locked' ? 'Open my own' : 'Start my own', view.leave, 'main small'));
   if (db.trouble) return h('div', { class: 'note bad', role: 'alert' }, 'This device could not save your last change. Free some space, save a backup under Settings, then reload.');
   if (sync.state === 'toonew') return h('div', { class: 'note' }, 'This household was saved by a newer Storehouse. ', btn('Refresh', () => location.reload(), 'small'));
   return null;
@@ -59,6 +59,8 @@ function frame(body, tab) {
 const controls = () => [...root.querySelectorAll('main button, main a, main input, main select, main textarea, main summary')];
 function render() {
   stale = false;
+  // Until this device's storage is open, begin() decides what shows.
+  if (db.mode === 'none' && !db.ready) return;
   const { name, args } = where(), fresh = shown !== location.hash, spot = fresh ? -1 : controls().indexOf(document.activeElement), tag = spot >= 0 ? document.activeElement.tagName : '';
   let out;
   if (db.mode === 'none') {
@@ -80,6 +82,14 @@ function render() {
 }
 startTheme();
 view.redraw = render;
+// From the sample to a household of one's own. A sample link never opened this device's storage, so it starts again the
+// normal way, which also finds a household that is already here or open in another tab.
+view.leave = () => {
+  endTour();
+  const next = status === 'locked' ? '#/' : '#/start';
+  if (db.ready) { db.leaveSample(); location.hash = next; return; }
+  history.replaceState(null, '', location.pathname + next); location.reload();
+};
 const typing = () => document.querySelector('dialog[open]') || /^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName) && root.contains(document.activeElement);
 const drawState = () => { const s = document.getElementById('state'); if (s && !isSample()) s.textContent = sync.text; };
 

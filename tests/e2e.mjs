@@ -1,6 +1,6 @@
 // Drives the real app in Chrome. Run: node tests/e2e.mjs [path to the playwright package]
 // Google and the portal's shared files are stood in for, so nothing leaves this machine. Port 8234.
-// PART=house, move, sample, speed or link runs one part, so the five can run side by side.
+// PART=house, move, sample, speed, link, read or start runs one part, so they can run side by side.
 import { createRequire } from 'node:module';
 import http from 'node:http';
 import fs from 'node:fs';
@@ -12,7 +12,7 @@ import { writeWorkbook } from '../js/core/xlsx.js';
 import { BANK, CARD, pdf } from './makepdf.mjs';
 
 const { chromium } = createRequire(import.meta.url)(process.argv[2] || 'playwright');
-const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..'), TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.mjs': 'text/javascript' }, PARTS = ['house', 'move', 'sample', 'speed', 'link', 'read'], PART = process.env.PART || '', PORT = 8234 + Math.max(0, PARTS.indexOf(PART)), URL_ = `http://localhost:${PORT}/`;
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..'), TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.mjs': 'text/javascript' }, PARTS = ['house', 'move', 'sample', 'speed', 'link', 'read', 'start'], PART = process.env.PART || '', PORT = 8234 + Math.max(0, PARTS.indexOf(PART)), URL_ = `http://localhost:${PORT}/`;
 const server = http.createServer((q, s) => { const f = path.join(ROOT, decodeURIComponent(q.url.split('?')[0]).replace(/\/$/, '/index.html')); try { const b = fs.readFileSync(f); s.writeHead(200, { 'content-type': TYPES[path.extname(f)] || 'text/plain' }); s.end(b); } catch (e) { s.writeHead(404); s.end(); } }).listen(PORT);
 const browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
 const STUB = { 'save.js': '', 'models.js': 'window.AppModels={get:async()=>"test-model",fill(){},effort:()=>null};', 'keys.js': 'window.AppKeys={has:()=>false,get:async()=>"",mountSettings(){}};' };
@@ -117,6 +117,34 @@ await t('a spreadsheet moves in without a map', async () => {
 await t('a fresh copy is compared and caught up', async () => {
   await go(m, 'compare'); const b = await book([[day('2026-12-21'), '', 'LATE ONE', 7, '', '', 'Groceries', 'Plains Bank', '']]); await upload(m, () => tap(m, 'Choose a file'), 'later.xlsx', b); await m.waitForSelector('text=Only in the spreadsheet (1)');
   await tap(m, 'Catch up from the spreadsheet'); await m.locator('dialog').getByRole('button', { name: 'Add 1' }).click(); await m.waitForTimeout(300); eq((await state(m)).txns, 4); ok(!(await main(m)).includes('Only in the spreadsheet'));
+});
+});
+
+// ---------- every way to a first household ----------
+await part('start', async () => {
+const create = async q => { await q.waitForSelector('text=Start your household'); await q.getByLabel('Household name').fill('Test house'); await q.getByLabel('Choose a passphrase').fill(PASS); await q.getByLabel('Type it again').fill(PASS); await tap(q, 'Create it'); };
+const own = (q, where) => q.locator(where).getByRole('button', { name: 'Start my own' }).click();
+const kept = async q => { await q.waitForSelector('.nav'); eq(await q.locator('header strong').innerText(), 'Test house'); await q.reload(); await q.waitForSelector('text=Storehouse is locked'); await q.getByLabel('Passphrase').fill(PASS); await tap(q, 'Unlock'); await q.waitForSelector('.nav'); eq(await q.locator('header strong').innerText(), 'Test house'); };
+const boxes = q => q.evaluate(() => new Promise(r => { const o = indexedDB.open('appaday-234'); o.onsuccess = async () => { let n = 0; for (const s of o.result.objectStoreNames) n += await new Promise(g => { const c = o.result.transaction(s).objectStore(s).count(); c.onsuccess = () => g(c.result); }); o.result.close(); r(n); }; }));
+for (const url of ['?sample=1', '?sample=1#/import']) await t(`from the banner of ${url}, a household is created and kept`, async () => { const q = await open({ url }); await q.waitForSelector('.nav'); await own(q, '.note'); await create(q); await kept(q); ok(!q.url().includes('sample')); await q.context().close(); });
+await t('from the end of the tour on a sample link, a household is created and kept', async () => {
+  const q = await open({ url: '?sample=1#/tour' }); await q.waitForSelector('.tour'); for (let i = 1; i < 15; i++) { await q.locator('.tour').getByRole('button', { name: 'Next' }).click(); await q.waitForTimeout(40); }
+  await own(q, '.tour'); await create(q); await kept(q); await q.context().close();
+});
+await t('from the sample opened on the first screen, a household is created and kept', async () => { const q = await open(); await tap(q, /Look around the sample/); await q.waitForSelector('.nav'); await own(q, '.note'); await create(q); await kept(q); await q.context().close(); });
+await t('a failed save says so, leaves nothing behind, and the next try works', async () => {
+  const q = await open(); await tap(q, /Start my own/);
+  await q.evaluate(() => { const real = IDBDatabase.prototype.transaction; IDBDatabase.prototype.transaction = function (s, mode) { if (mode === 'readwrite') { IDBDatabase.prototype.transaction = real; throw new Error('No room'); } return real.apply(this, arguments); }; });
+  await create(q); await q.waitForSelector('.error:not([hidden])'); ok((await main(q)).includes('No room')); eq(await boxes(q), 0); eq(await q.evaluate(async () => { const { db } = await import('./js/state.js'); return [db.mode, db.all.length]; }), ['none', 0]);
+  await tap(q, 'Create it'); await kept(q); await q.context().close();
+});
+await t('a household already on the device is never written over from a sample link', async () => {
+  const q = await open(); await tap(q, /Start my own/); await create(q); await q.waitForSelector('.nav'); const c = q.context(), n = await boxes(q);
+  const s = await c.newPage(); await s.goto(URL_ + '?sample=1'); await s.waitForSelector('.nav'); await own(s, '.note'); await s.waitForSelector('text=open in another tab');
+  await s.evaluate(() => { location.hash = '#/join'; }); await s.waitForTimeout(100); ok((await s.locator('main').innerText()).includes('another tab')); await s.close();
+  await q.goto(URL_ + '?sample=1'); await q.waitForSelector('.nav'); await own(q, '.note'); await q.waitForSelector('text=Storehouse is locked'); eq(await boxes(q), n);
+  eq(await q.evaluate(async p => { const { db } = await import('./js/state.js'); return db.create(p, []).then(() => 'written', e => e.message); }, PASS), 'This device already has a household. Reload the page to open it.'); eq(await boxes(q), n);
+  await q.getByLabel('Passphrase').fill(PASS); await tap(q, 'Unlock'); await q.waitForSelector('.nav'); eq(await q.locator('header strong').innerText(), 'Test house'); await c.close();
 });
 });
 

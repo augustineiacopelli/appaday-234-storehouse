@@ -24,14 +24,18 @@ export function createDb(storeName) {
     on(f) { listeners.add(f); return () => listeners.delete(f); },
 
     // ---------- opening ----------
+    // False until start() has finished: on a sample link, or in a browser that blocks storage.
+    get ready() { return !!store; },
     async start() { store = await openStore(storeName); return (await store.read('plain', 'lock')) ? 'locked' : 'new'; },
     openSample(list) { recs = new Map(list.map(r => [r.id, r])); db.mode = 'sample'; vault = null; undoing = null; tell('open'); },
     leaveSample() { recs = new Map(); db.mode = 'none'; undoing = null; tell('open'); },
     async create(pass, list) {
-      const made = await newVault(pass);
-      vault = made.vault; recs = new Map(list.map(r => [r.id, r])); secrets = {}; outbox = [];
-      const boxes = await Promise.all(pages(list).map(vault.seal));
+      if (!store) throw new Error('Storehouse is not ready to save here. Reload the page and try again.');
+      if (await store.read('plain', 'lock')) throw new Error('This device already has a household. Reload the page to open it.');
+      const made = await newVault(pass), boxes = await Promise.all(pages(list).map(made.vault.seal));
       await store.write([['log', 'clear'], ['outbox', 'clear'], ['secret', 'clear'], ['plain', 'put', 'lock', made.plain], ...boxes.map(b => ['log', 'add', b])]);
+      // Memory changes only after the write, so a failed try leaves nothing behind.
+      vault = made.vault; recs = new Map(list.map(r => [r.id, r])); secrets = {}; outbox = [];
       db.mode = 'own'; tell('open');
     },
     async unlock(pass) {

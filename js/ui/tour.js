@@ -29,7 +29,7 @@ function show() {
   if (!bar) { bar = h('section', { class: 'tour no-print', 'aria-label': 'Tour' }); document.body.append(bar); document.body.classList.add('touring'); }
   const move = n => { at += n; show(); };
   bar.replaceChildren(h('div', { class: 'title' }, h('h2', { tabindex: '-1' }, title), h('button', { type: 'button', class: 'x', 'aria-label': 'End the tour', onclick: endTour }, icon('close'))), h('p', { role: 'status' }, text), h('div', { class: 'btns', style: 'margin-top:10px;align-items:center' }, h('span', { class: 'soft', style: 'flex:1' }, `${at + 1} of ${STOPS.length}`), at > 0 && btn('Back', () => move(-1), 'small'),
-    last ? btn('Start my own', () => { endTour(); db.leaveSample(); location.hash = '#/start'; }, 'main small') : btn('Next', () => move(1), 'main small')));
+    last ? btn('Start my own', view.leave, 'main small') : btn('Next', () => move(1), 'main small')));
   bar.querySelector('h2').focus({ preventScroll: true });
 }
 // The Take the tour item in the menu. With a real household open it explains instead of mixing the two.
