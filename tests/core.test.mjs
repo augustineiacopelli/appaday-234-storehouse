@@ -182,9 +182,18 @@ await t('import plan: rules, category names, removed rows', () => {
 // ---------- rules, flags, review ----------
 await t('rules', () => {
   const r = [{ id: 'a', pattern: 'market', match: 'contains', priority: 20, cat: 'g' }, { id: 'b', pattern: '^corner', match: 'regex', priority: 10, cat: 'x' }, { id: 'c', pattern: '(', match: 'regex', priority: 1 }, { id: 'd', pattern: 'zzz', match: 'exact', on: false }];
-  eq(R.matchRule('Corner  MARKET 12', r).cat, 'x'); eq(R.matchRule('zzz', r), null);
+  eq(R.matchRule({ desc: 'Corner  MARKET 12', amt: -1 }, r).cat, 'x'); eq(R.matchRule({ desc: 'zzz', amt: -1 }, r), null);
   const s = R.ruleReport(r, [T('2026-01-01', 'Corner Market', -1), T('2026-01-02', 'Big Market', -1)]); eq([s.a.hits, s.a.shadowed, s.a.by.b, s.a.agree], [1, 1, 1, 1]);
   eq(R.replay(r, [T('2026-01-01', 'Corner Market', -1)]).map(x => x.cat), ['x']);
+});
+await t('rules with more than words', () => {
+  const x = (desc, amt, acct = 'chk') => ({ desc, amt, acct }), rent = { id: 'a', pattern: 'transfer', match: 'contains', lo: 10000, hi: 10000, way: 'out', acct: 'chk', cat: 'rent', priority: 1 }, any = { id: 'b', pattern: 'transfer', match: 'contains', cat: 'move', priority: 2 }, all = [any, rent];
+  const cat = t => (R.matchRule(t, all) || {}).cat; eq([cat(x('Transfer', -10000)), cat(x('Transfer', 10000)), cat(x('Transfer', -10001)), cat(x('Transfer', -10000, 'sav')), cat(x('Shop', -10000))], ['rent', 'move', 'move', 'move', undefined]);
+  const f = (r, t) => R.fits({ match: 'contains', ...r }, t); ok(f({ pattern: 'costco', not: 'gas, Tire' }, x('COSTCO 12', -1))); ok(!f({ pattern: 'costco', not: 'gas, Tire' }, x('Costco  TIRE shop', -1))); ok(f({ pattern: 'costco', not: ' , ' }, x('costco', -1)));
+  ok(f({ pattern: '', lo: 500 }, x('anything', -500)) && !f({ pattern: '', lo: 500 }, x('anything', -499)) && f({ hi: 500 }, x('refund', 20)), 'an amount alone is enough'); ok(!f({ pattern: '' }, x('a', -1)) && !f({ pattern: ' ', way: 'in' }, x('a', 1)), 'nothing to look for never matches'); ok(f({ pattern: 'a', lo: null, hi: null, way: '', acct: '', not: '' }, x('a', 0)));
+  ok(R.narrower(rent, any) && !R.narrower(any, rent) && !R.narrower(any, { ...any, id: 'z' })); ok(R.narrower({ pattern: 'costco gas', match: 'contains' }, { pattern: 'costco', match: 'contains' })); ok(!R.narrower({ pattern: 'x', match: 'regex' }, { pattern: 'x', match: 'contains' })); ok(!R.narrower({ pattern: 'my shop', match: 'contains' }, { pattern: 'my', match: 'starts' })); ok(!R.narrower({ pattern: 'transfer', match: 'contains' }, { pattern: 'transfer', match: 'contains', not: 'fee' }));
+  const at = (r, list) => R.placeFor({ match: 'contains', ...r }, list); eq([at({ pattern: 'new' }, all), at({ pattern: 'transfer' }, [rent, { ...any, pattern: 'other', priority: 5 }]), at({ pattern: 'transfer' }, [rent]), at({ pattern: 'new' }, [])], [0, 3, 11, 9]);
+  ok(R.sameRule(rent, { ...rent, id: 'q', cat: 'z' }) && R.sameRule(any, { ...any, lo: null, way: '' }) && !R.sameRule(rent, any)); const s = R.ruleReport(all, [T('2026-01-01', 'Transfer', -10000), T('2026-01-02', 'Transfer', -5)]); eq([s.a.hits, s.b.hits, s.b.shadowed], [1, 1, 1]);
 });
 await t('review', () => {
   const cats = [rec('cat', { id: 'g', name: 'G', kind: 'expense' }), rec('cat', { id: 'p', name: 'P', kind: 'income' }), rec('cat', { id: 'x', name: 'X', kind: 'transfer' })], d = '2026-06-20';

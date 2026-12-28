@@ -76,7 +76,7 @@ export function field(spec, value, onchange) {
   return { wrap, el, spec, tip, read() {
     const v = el.value.trim();
     if (type === 'check') return { value: el.checked };
-    if (!v) return spec.required ? { error: `Fill in ${label.toLowerCase()}.` } : { value: type === 'money' || type === 'percent' || type === 'number' ? null : '' };
+    if (!v) return spec.required ? { error: spec.missing || `Fill in ${label.toLowerCase()}.` } : { value: type === 'money' || type === 'percent' || type === 'number' ? null : '' };
     if (type === 'money') { const c = toCents(v); return c === null || c < 0 && !spec.negative ? { error: `${label} should be an amount, like 45.10.` } : { value: c }; }
     if (type === 'percent' || type === 'number') { const n = Number(v.replace(/[%,]/g, '')); return Number.isFinite(n) && n >= (spec.min || 0) && n <= (spec.max || 1e6) ? { value: n } : { error: `${label} should be a number${spec.max ? ` from ${spec.min || 0} to ${spec.max}` : ''}.` }; }
     return { value: v };
@@ -99,12 +99,15 @@ export function dialog(title, body, { onclose } = {}) {
   document.body.append(box); box.showModal();
   return { close, box };
 }
-// A form in a dialog. onsave gets the values and may return an error message. extra adds buttons beside Save.
-export function editor(title, fields, values, onsave, { save = 'Save', remove, removeLabel = 'Delete', intro, extra } = {}) {
+// A form in a dialog. preview gets the values as they are typed and returns what to show under the fields. onsave gets the values and may return an error message. extra adds buttons beside Save.
+export function editor(title, fields, values, onsave, { save = 'Save', preview, remove, removeLabel = 'Delete', intro, extra } = {}) {
   return dialog(title, close => {
     const cur = { ...values }, err = h('p', { class: 'error', role: 'alert', hidden: true });
     const made = fields.map(f => field(f, values[f.k], el => { cur[f.k] = f.type === 'check' ? el.checked : el.value; show(); }));
-    const show = () => made.forEach(m => { if (m.spec.show) m.wrap.hidden = !m.spec.show(cur); if (typeof m.spec.hint === 'function') m.tip.textContent = m.spec.hint(cur); });
+    const show = () => { made.forEach(m => { if (m.spec.show) m.wrap.hidden = !m.spec.show(cur); if (typeof m.spec.hint === 'function') m.tip.textContent = m.spec.hint(cur); }); if (preview) { clearTimeout(later); later = setTimeout(look, 200); } };
+    const seen = h('div', { class: 'preview', 'aria-live': 'polite' });
+    let later = 0;
+    const look = () => { const v = {}; for (const m of made) if (!m.wrap.hidden) v[m.spec.k] = m.read().value; seen.replaceChildren(preview(v)); };
     const fail = m => { err.textContent = m; err.hidden = false; };
     const form = h('form', { novalidate: true, class: 'stack', onsubmit: async e => {
       e.preventDefault(); err.hidden = true;
@@ -112,8 +115,8 @@ export function editor(title, fields, values, onsave, { save = 'Save', remove, r
       for (const m of made) { if (m.wrap.hidden) continue; const r = m.read(); if (r.error) { fail(r.error); m.el.focus(); return; } out[m.spec.k] = r.value; }
       const problem = await onsave(out);
       if (problem) fail(problem); else close();
-    } }, intro && h('p', { class: 'soft' }, intro), made.map(m => m.wrap), err, h('div', { class: 'btns' }, h('button', { class: 'btn main' }, save), extra && extra(close, made), remove && btn(removeLabel, () => { close(); remove(); }, 'danger')));
-    show();
+    } }, intro && h('p', { class: 'soft' }, intro), made.map(m => m.wrap), preview && seen, err, h('div', { class: 'btns' }, h('button', { class: 'btn main' }, save), extra && extra(close, made), remove && btn(removeLabel, () => { close(); remove(); }, 'danger')));
+    show(); if (preview) { clearTimeout(later); look(); }
     return form;
   });
 }

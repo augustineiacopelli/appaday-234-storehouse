@@ -96,6 +96,12 @@ These are the same steps the app shows under Settings, Setup steps. Do them in a
 
 **Check before you add.** Choose any row to correct it or leave it out. Rows that are hard to read, or that look like something already in that account, are listed first under Worth checking. Pending charges wait until they post.
 
+### Sorting rules
+
+A rule gives new transactions a category by itself. Open a transaction and choose **Make a rule**, or go to **More > Category rules**. It can look at the words in the description, words that rule it out, the exact amount or a range, money in or out, and the account. Everything you fill in has to match.
+
+That matters when a bank writes only "Transfer" or "Withdrawal" for very different things. Made from a line like that, a rule starts with its amount, direction and account filled in. The form shows what the rule matches before you save it. A new rule is placed behind any that cover a special case of it, so a general rule does not take over from a precise one.
+
 ### Balances from a picture
 
 **Accounts > From a picture** reads account balances from screenshots, to add accounts or update the ones you have. The same choice is on **Enter balances**. It saves the most work when one page lists several accounts. For one or two, typing is quicker.

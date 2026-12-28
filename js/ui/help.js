@@ -64,7 +64,11 @@ export const HELP = {
   rule: {
     pattern: 'Words the bank puts in the description, like "shell oil". Capital letters do not matter. Shorter catches more, so leave out store numbers and dates.',
     match: '"Contains" is right nearly every time: it matches if your words are anywhere in the description. "Starts with" and "Is exactly" are stricter. A pattern (regex) is for people who already know what that is.',
-    order: 'If two rules fit the same purchase, the lower number wins. Give a special case, like "costco gas", a lower number than a general one, like "costco".',
+    not: 'Leaves out anything whose description has these words. For example, look for "costco" but not "gas". Put a comma between several.',
+    size: 'Some banks write only "Transfer" or "Withdrawal" for everything, and the amount is what tells them apart. "Exactly" suits a payment that is always the same. "In a range" suits one that changes a little.',
+    way: 'Money out is a purchase or a payment you made. Money in is a deposit, a refund or a payment you received.',
+    acct: 'Choose one if this only holds for a certain account. The same words can mean something else at another bank.',
+    order: 'If two rules fit the same purchase, the lower number wins. A new rule is placed for you, behind any that cover a special case of it. So "costco gas" stays ahead of "costco".',
     on: 'Take the tick away to pause the rule without losing it.',
     run: 'Fill empty categories only touches transactions that have none. Check every category also looks at ones that are already sorted and may suggest a change. Both show you a list first.'
   },

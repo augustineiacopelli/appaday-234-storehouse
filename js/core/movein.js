@@ -8,6 +8,7 @@ import { monthStart, parseDate, yearStart } from './dates.js';
 import { toCents } from './money.js';
 import { budgetTable } from './budget.js';
 import { partsOf } from './ledger.js';
+import { sameRule } from './rules.js';
 
 const text = v => String(v == null ? '' : v).replace(/&amp;/g, '&').trim().replace(/\s+/g, ' ');
 const lower = v => text(v).toLowerCase();
@@ -276,7 +277,7 @@ export function buildMove(h, data, map, { newId, today, stored = h.txns }) {
 
   const has = (list, f) => list.some(f) || changes.some(c => c.set.t && f(c.set));
   of('pay').forEach(d => d.rows.forEach(r => { const who = person(r.person || (map.paidTo || {})[r.employer]); if (!has(h.pays, p => p.gross != null && p.date === r.date && p.gross === r.gross && lower(p.employer) === lower(r.employer))) add('pay', { ...r, person: who }); }));
-  of('rules').forEach(d => d.rows.forEach(r => { if (!has(h.rules, x => x.pattern && lower(x.pattern) === lower(r.pattern) && x.match === r.match)) add('rule', { ...r, cat: cat(r.cat) }); }));
+  of('rules').forEach(d => d.rows.forEach(r => { if (!has(h.rules, x => x.pattern && sameRule(x, r))) add('rule', { ...r, cat: cat(r.cat) }); }));
   of('flags').forEach(d => d.rows.forEach(r => { if (!has(h.flags, x => x.patterns && lower(x.name) === lower(r.name))) add('flag', { ...r, person: person(r.person) }); }));
   of('notes').forEach(d => d.rows.forEach(r => { if (!has(h.notes, x => x.text === r.text)) add('note', r); }));
   if (unlisted.out.length) say(`These were on transactions but not in a category list, so they come in as flexible spending: ${unlisted.out.join(', ')}.`);

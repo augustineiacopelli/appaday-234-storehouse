@@ -277,7 +277,7 @@ export function planImport({ rows, acct, existing, rules, cats, seq = 0, owed, l
   return {
     from: fresh.map(r => r.of), alike: [...alike].map(([r, t]) => ({ row: r.of, txn: t })),
     fresh: fresh.map((r, i) => {
-      const rule = matchRule(r.desc, rules);
+      const rule = matchRule({ desc: r.desc, amt: r.amt, acct: r.acct }, rules);
       const t = { t: 'txn', date: r.date, desc: r.desc, raw: r.desc, amt: r.amt, acct: r.acct, cat: rule ? rule.cat : byName[lower(r.cat)] || '', seq: seq + i + 1, k: r.k || txnKey(r), del: false };
       if (r.check) t.check = r.check;
       if (r.note) t.note = r.note;

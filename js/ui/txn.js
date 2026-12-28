@@ -6,9 +6,9 @@ import { add } from '../data/db.js';
 import { usd, toCents, plain } from '../core/money.js';
 import { fullDate, shortDate } from '../core/dates.js';
 import { isSplit, splitOk } from '../core/ledger.js';
-import { matches, matchRule } from '../core/rules.js';
+import { matchRule } from '../core/rules.js';
 import { acctName, catName } from '../core/household.js';
-import { MATCH } from './rules.js';
+import { ruleFrom } from './rules.js';
 
 // Categories by group. Closed ones show only when they are already in use on this item.
 export function catOptions(cur, blank = 'Needs a category') {
@@ -34,23 +34,10 @@ export function catSelect(props, options, onpick) {
 }
 export async function setCat(t, cat) {
   await db.save([{ id: t.id, set: { cat, parts: null } }], 'Category set');
-  const rule = matchRule(t.raw || t.desc, db.h.rules);
+  const rule = matchRule(t, db.h.rules);
   if (cat && (!rule || rule.cat !== cat)) toast(`${catName(db.h, cat)} for ${t.desc.slice(0, 30)}`, 'Always do this', () => ruleFrom(t, cat));
   else toast('Category set', 'Undo', () => db.undo());
 }
-// Starts a rule from one transaction and offers to apply it to the others that match.
-export function ruleFrom(t, cat) {
-  const guess = t.desc.replace(/[#*]?\d[\d-]*/g, ' ').replace(/\s+/g, ' ').trim() || t.desc;
-  editor('Make a rule', [{ k: 'pattern', label: 'When the description', required: true, help: HELP.rule.pattern, hint: `This one reads: ${t.raw || t.desc}` }, { k: 'match', label: 'How it should match', type: 'select', help: HELP.rule.match, options: MATCH }, { k: 'cat', label: 'Use this category', type: 'select', options: catOptions(cat || t.cat), required: true }],
-    { pattern: guess.toLowerCase(), match: 'contains', cat: cat || t.cat }, async v => {
-      if (!matches(v.match, v.pattern, t.raw || t.desc)) return 'That does not match this transaction.';
-      const same = db.h.rules.find(r => r.pattern.toLowerCase() === v.pattern.toLowerCase() && r.match === v.match), top = Math.min(10, ...db.h.rules.map(r => r.priority || 0));
-      const others = db.h.txns.filter(x => !isSplit(x) && x.cat !== v.cat && matches(v.match, v.pattern, x.raw || x.desc)), empty = others.filter(x => !x.cat);
-      await db.save([same ? { id: same.id, set: { cat: v.cat, on: true } } : add('rule', { ...v, priority: top - 1, on: true, note: '' }), ...empty.map(x => ({ id: x.id, set: { cat: v.cat } }))], 'Rule added');
-      toast(empty.length ? `Rule added and ${empty.length} sorted` : 'Rule added', 'Undo', () => db.undo());
-    }, { save: 'Add rule', intro: 'New imports will use it. Anything already here without a category that matches is sorted too.' });
-}
-
 export function txnRow(t, { showDate = true, showAcct = true, pick } = {}) {
   const H = db.h, bad = isSplit(t) && !splitOk(t);
   const meta = [showDate && shortDate(t.date), showAcct && acctName(H, t.acct), t.note].filter(Boolean).join(', ');
@@ -68,7 +55,7 @@ export function editTxn(t) {
   editor(t ? 'Edit transaction' : 'Add a transaction', fields, start, async v => {
     const { dir, ...set } = v; set.amt = dir === 'out' ? -set.amt : set.amt;
     if (t) await db.save([{ id: t.id, set }], 'Transaction changed');
-    else { const seq = db.h.txns.reduce((n, x) => Math.max(n, x.seq || 0), 0) + 1, rule = !set.cat && matchRule(set.desc, db.h.rules); await db.save([add('txn', { ...set, cat: set.cat || (rule ? rule.cat : ''), raw: set.desc, seq, src: 'hand' })], 'Transaction added'); }
+    else { const seq = db.h.txns.reduce((n, x) => Math.max(n, x.seq || 0), 0) + 1, rule = !set.cat && matchRule(set, db.h.rules); await db.save([add('txn', { ...set, cat: set.cat || (rule ? rule.cat : ''), raw: set.desc, seq, src: 'hand' })], 'Transaction added'); }
     toast(t ? 'Saved' : 'Added', 'Undo', () => db.undo());
   }, { intro: t && t.raw && t.raw !== t.desc ? `The bank wrote: ${t.raw}` : t && t.check ? `Check ${t.check}` : '', remove: t && (() => removeTxns([t])), removeLabel: 'Remove',
     extra: t && (close => [btn(isSplit(t) ? 'Change split' : 'Split it', () => { close(); splitTxn(t); }), btn('Make a rule', () => { close(); ruleFrom(t, t.cat); })]) });
