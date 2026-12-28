@@ -121,8 +121,8 @@ export function download(name, content, type = 'text/plain') {
 export const onHomeScreen = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 export const isApple = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 export async function copy(text, done = 'Copied') { try { await navigator.clipboard.writeText(text); toast(done); return true; } catch (e) { toast('Copying is blocked here. Select the text and copy it yourself.'); return false; } }
-export function pickFile(accept, onfile) {
-  const i = h('input', { type: 'file', accept, class: 'sr', 'aria-label': 'Choose a file' });
-  i.addEventListener('change', () => { const f = i.files[0]; if (i.parentNode) i.parentNode.removeChild(i); if (f) onfile(f); });
+export function pickFile(accept, onfile, many) {
+  const i = h('input', { type: 'file', accept, multiple: !!many, class: 'sr', 'aria-label': 'Choose a file' });
+  i.addEventListener('change', () => { const f = [...i.files]; if (i.parentNode) i.parentNode.removeChild(i); if (f.length) onfile(many ? f : f[0]); });
   document.body.append(i); i.click();
 }

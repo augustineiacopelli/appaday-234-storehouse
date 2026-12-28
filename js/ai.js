@@ -1,5 +1,6 @@
 // The only file that calls Claude. The key comes from the shared key ring and never touches the household's data.
 import { nextTry, summaryRequest } from './core/facts.js';
+import { scanRequest, scanTry } from './core/scan.js';
 
 export const hasKey = () => !!(window.AppKeys && window.AppKeys.has());
 
@@ -15,7 +16,18 @@ async function send(body, key) {
 export async function askClaude(facts) {
   const key = window.AppKeys ? await window.AppKeys.get() : null;
   if (!key) return null;
-  let body = summaryRequest(await window.AppModels.get('sonnet'), facts), t;
-  for (let i = 0; i < 2; i++) { t = nextTry(await send(body, key), body); if (t.ok) return t.ok; body = t.body; }
+  return twice(summaryRequest(await window.AppModels.get('sonnet'), facts), nextTry, key);
+}
+async function twice(body, read, key) {
+  let t;
+  for (let i = 0; i < 2; i++) { t = read(await send(body, key), body); if (t.ok) return t.ok; body = t.body; }
   throw new Error(t.error);
+}
+// files: [{ type, data }], six pictures to a request. Returns the answers in order, or null when there is no key.
+export async function readPictures(files, onstep) {
+  const key = window.AppKeys ? await window.AppKeys.get() : null, out = [];
+  if (!key) return null;
+  const model = await window.AppModels.get('sonnet');
+  for (let i = 0; i < files.length; i += 6) { if (onstep) onstep(i, files.length); out.push(await twice(scanRequest(model, files.slice(i, i + 6)), scanTry, key)); }
+  return out;
 }

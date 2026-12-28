@@ -50,3 +50,19 @@ export function parseDate(v, order = 'mdy') {
   m = /^(\d{1,2})[-\s]([A-Za-z]{3,9})[-\s](\d{4}|\d{2})/.exec(s);
   return m && mon(m[2]) ? real(+m[3], mon(m[2]), +m[1]) : null;
 }
+
+// A date written without its year, or as "Today", becomes the last such day that is not after latest.
+export function dayWithin(v, latest, order = 'mdy') {
+  const full = parseDate(v, order), s = String(v == null ? '' : v).trim().replace(/^(?:sun|mon|tue|wed|thu|fri|sat)[a-z]*\.?,?\s+/i, '');
+  if (full || !latest) return full;
+  if (/^today\b/i.test(s)) return latest;
+  if (/^yesterday\b/i.test(s)) return addDays(latest, -1);
+  // "Market 5" is a shop, not the 5th of March.
+  const mon = x => LONG.findIndex(n => n.toLowerCase().startsWith(x.toLowerCase()) || x.toLowerCase() === 'sept' && n === 'September') + 1;
+  let m = /^(\d{1,2})[/.-](\d{1,2})$/.exec(s), md = m && (order === 'dmy' ? [+m[2], +m[1]] : [+m[1], +m[2]]);
+  if (!m && (m = /^([A-Za-z]{3,9})\.?\s+(\d{1,2})(?:st|nd|rd|th)?$/.exec(s))) md = [mon(m[1]), +m[2]];
+  if (!m && (m = /^(\d{1,2})(?:st|nd|rd|th)?[\s-]+([A-Za-z]{3,9})\.?$/.exec(s))) md = [mon(m[2]), +m[1]];
+  // Eight years back always finds a February 29.
+  if (md && md[0]) for (let y = +latest.slice(0, 4); y > +latest.slice(0, 4) - 9; y--) { const d = real(y, md[0], md[1]); if (d && d <= latest) return d; }
+  return null;
+}

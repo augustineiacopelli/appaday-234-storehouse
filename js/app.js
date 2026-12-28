@@ -94,7 +94,7 @@ db.on(why => {
 sync.on(state => { drawState(); if (state === 'toonew') render(); });
 const flush = () => setTimeout(() => { if (stale && !typing()) render(); });
 document.addEventListener('focusout', flush); document.addEventListener('dialogclosed', flush);
-window.addEventListener('hashchange', () => { view.arrange = ''; document.querySelectorAll('dialog[open]').forEach(d => d.close()); if (view.imp && where().name !== 'import') view.imp = null; render(); });
+window.addEventListener('hashchange', () => { view.arrange = ''; document.querySelectorAll('dialog[open]').forEach(d => d.close()); if (where().name !== 'import') { view.imp = null; view.pics = null; } render(); });
 window.addEventListener('online', () => sync.run());
 window.addEventListener('focus', () => { if (db.mode === 'own') sync.run(); });
 window.addEventListener('unhandledrejection', e => { console.error(e.reason); toast('Something went wrong. Your last change may not be saved.'); });

@@ -18,7 +18,7 @@ Storehouse is Day 234 of [AppADay](https://augustineiacopelli.github.io/appaday/
 
 ## What it does
 
-- **Imports** CSV, OFX, QFX and QIF files, or rows pasted from a bank's website. It shows what is new before saving, skips repeats, keeps real duplicates, and leaves pending charges until they post.
+- **Imports** CSV, Excel, OFX, QFX and QIF files, PDF statements, screenshots, or rows pasted from a bank's website. It shows what is new before saving, skips repeats, keeps real duplicates, and leaves pending charges until they post.
 - **Sorts** new transactions with your own rules, and tells you which rules never match or are hidden behind another.
 - **Plans** with fixed monthly costs and flexible shares of income. When life changes you start a new version, and earlier months keep the plan they had. New Year needs no rollover.
 - **Tracks** every account, card, loan, house and car. Checking and cards follow your imports. The rest is typed on one quick screen. Net worth adds itself up.
@@ -39,6 +39,7 @@ Storehouse is Day 234 of [AppADay](https://augustineiacopelli.github.io/appaday/
 - **If you share**, the data goes to a Firebase project in your own Google account. Only the Google addresses you list can open it. Google stores it encrypted, but it is not end-to-end encrypted: the project's owner can read it in the Firebase console. The passphrase protects the copy on each device, not the shared one.
 - **If you use the email**, a script in your own Google account keeps a readable copy of the household in your own Drive.
 - **If you use the AI summary**, the figures, the last 28 days of transactions and your list of subscriptions go to Anthropic with your own key. The app shows you exactly what is sent before the first time.
+- **If you have Claude read a screenshot or a scanned PDF**, that picture goes to Anthropic with your own key. The app says so each time and sends nothing until you choose Send. Every other import is read on your device.
 
 ## Quick start
 
@@ -75,6 +76,20 @@ These are the same steps the app shows under Settings, Setup steps. Do them in a
 7. **Share with a spouse** (optional). See [Share with a spouse](#share-with-a-spouse).
 8. **Turn on the AI summary** (optional). Under Settings, add a Claude key from the [Claude Console](https://console.anthropic.com/). Set a spending limit on it.
 9. **Set up the morning email** (optional). See [Email, AI and backups](#email-ai-and-backups).
+
+### Importing from any bank
+
+**A download is best.** CSV, Excel, OFX, QFX and QIF files all work, and the columns can be in any order with any names. Storehouse works out which is which from the headings and from what is in them, shows you, and remembers the layout. If it guesses wrong, say what each column holds. A file that holds several accounts comes apart into one import for each.
+
+**A PDF statement** is read on your device, with a password if it has one. When the statement prints a balance before and after, Storehouse checks that the rows add up to it and says so if they do not.
+
+**No download at all?** Three ways, best first:
+
+1. **Copy the rows from the bank's website** and paste them. A list with a name, a date and an amount on separate lines works, in any order.
+2. **Use screenshots.** Choose one or more pictures and Claude reads them with your own key, for a few cents. Overlap them a little when you scroll, and Storehouse joins them and drops the repeats. Crop out account numbers first.
+3. **Without a key,** let your device copy the words out of the picture, then paste them. On an iPhone, iPad or Mac, press and hold the words. On Android, use Google Lens. On Windows, use Text actions in the Snipping Tool.
+
+**Check before you add.** Choose any row to correct it or leave it out. Rows that are hard to read, or that look like something already in that account, are listed first under Worth checking. Pending charges wait until they post.
 
 ### Adding, closing and deleting accounts
 

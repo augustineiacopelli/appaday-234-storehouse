@@ -254,3 +254,9 @@ dialog .dhead h2 { flex: 1; }
 .touring .shell { padding-bottom: calc(var(--foot) + 230px); }
 .touring .toast { bottom: auto; top: 70px; }
 @media (min-width: 900px) { .tour { left: auto; right: 24px; bottom: 24px; width: 400px; } }
+.thumbs { list-style: none; display: flex; flex-wrap: wrap; gap: 12px; padding: 0; margin: 12px 0 0; }
+.thumbs li { display: grid; gap: 6px; justify-items: start; }
+.thumbs img { display: block; width: 120px; height: 200px; object-fit: cover; object-position: top; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+.thumbs.big { max-height: 480px; overflow: auto; }
+.thumbs.big img { width: min(100%, 380px); height: auto; }
+.acts { display: flex; flex-wrap: wrap; gap: 0 16px; }

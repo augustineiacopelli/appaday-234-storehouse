@@ -4,7 +4,7 @@
   "type": "module",
   "description": "Only the tests need this file. The app itself has no build step and no packages.",
   "scripts": {
-    "test": "node tests/core.test.mjs && node tests/data.test.mjs && node tests/movein.test.mjs && node tests/worker.test.mjs && node tests/readme.test.mjs"
+    "test": "node tests/core.test.mjs && node tests/layouts.test.mjs && node tests/reading.test.mjs && node tests/data.test.mjs && node tests/movein.test.mjs && node tests/worker.test.mjs && node tests/readme.test.mjs"
   },
   "devDependencies": {
     "fake-indexeddb": "^6.0.0"

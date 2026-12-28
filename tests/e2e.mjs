@@ -9,9 +9,10 @@ import { fileURLToPath } from 'node:url';
 import { done, eq, ok, t } from './lib.mjs';
 import { fakeGoogle } from './fakegoogle.mjs';
 import { writeWorkbook } from '../js/core/xlsx.js';
+import { BANK, CARD, pdf } from './makepdf.mjs';
 
 const { chromium } = createRequire(import.meta.url)(process.argv[2] || 'playwright');
-const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..'), TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json' }, PARTS = ['house', 'move', 'sample', 'speed', 'link'], PART = process.env.PART || '', PORT = 8234 + Math.max(0, PARTS.indexOf(PART)), URL_ = `http://localhost:${PORT}/`;
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..'), TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.mjs': 'text/javascript' }, PARTS = ['house', 'move', 'sample', 'speed', 'link', 'read'], PART = process.env.PART || '', PORT = 8234 + Math.max(0, PARTS.indexOf(PART)), URL_ = `http://localhost:${PORT}/`;
 const server = http.createServer((q, s) => { const f = path.join(ROOT, decodeURIComponent(q.url.split('?')[0]).replace(/\/$/, '/index.html')); try { const b = fs.readFileSync(f); s.writeHead(200, { 'content-type': TYPES[path.extname(f)] || 'text/plain' }); s.end(b); } catch (e) { s.writeHead(404); s.end(); } }).listen(PORT);
 const browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
 const STUB = { 'save.js': '', 'models.js': 'window.AppModels={get:async()=>"test-model",fill(){},effort:()=>null};', 'keys.js': 'window.AppKeys={has:()=>false,get:async()=>"",mountSettings(){}};' };
@@ -59,9 +60,9 @@ await t('an account is added, with its opening balance', async () => {
 });
 await t('a file is imported: repeats kept, pending skipped, then undone and brought in again', async () => {
   const bring = async () => { await go(p, 'import'); await upload(p, () => tap(p, 'Choose a file'), 'bank.csv', CSV); await p.waitForTimeout(200); if (await p.locator('main [name=acct]').inputValue() === '') await p.locator('main [name=acct]').selectOption({ label: 'Family checking' }); await p.waitForTimeout(100); };
-  await bring(); ok(/1\s+pending, skipped/.test(await main(p))); await tap(p, 'Add 4'); await p.waitForTimeout(200); eq((await state(p)).txns, 4); eq((await state(p)).net, 102500 + 150000 - 8110);
+  await bring(); ok(/1\s+pending, skipped/.test(await main(p))); await tap(p, 'Add 4 to Family checking'); await p.waitForTimeout(200); eq((await state(p)).txns, 4); eq((await state(p)).net, 102500 + 150000 - 8110);
   await p.locator('.toast button').click(); await p.waitForTimeout(200); eq((await state(p)).txns, 0);
-  await bring(); await tap(p, 'Add 4'); await p.waitForTimeout(200); eq((await state(p)).txns, 4); await bring(); ok((await main(p)).includes('Nothing new to add')); await tap(p, 'Cancel');
+  await bring(); await tap(p, 'Add 4 to Family checking'); await p.waitForTimeout(200); eq((await state(p)).txns, 4); await bring(); ok((await main(p)).includes('Nothing new to add')); await tap(p, 'Cancel');
 });
 await t('a category sticks and can become a rule', async () => {
   await go(p, 'activity'); await p.locator('main select').filter({ has: p.locator('option:checked', { hasText: 'Needs a category' }) }).first().selectOption({ label: 'Groceries' }); await p.waitForTimeout(200);
@@ -153,7 +154,7 @@ await t('subscriptions: findings, marking one cancelled, moving one, and the cha
 await t('at a laptop: drop a file, sort by typing, jump with keys, one line for each transaction', async () => {
   const q = await open({ width: 1366, url: '?sample=1' }), drop = (name, body) => q.evaluate(([n, b]) => { const d = new DataTransfer(); d.items.add(new File([b], n)); document.body.dispatchEvent(new DragEvent('drop', { dataTransfer: d, bubbles: true, cancelable: true })); }, [name, body]);
   for (const name of ['Import a file', 'Enter balances', 'Bills ahead', 'Reports']) { await q.locator('.nav').getByRole('link', { name }).click(); await q.waitForTimeout(80); eq(await q.locator('.nav [aria-current=page]').innerText(), name); }
-  await drop('year.xlsx', 'x'); await q.waitForFunction(() => /That is a spreadsheet/.test(document.body.innerText)); await drop('bank.csv', CSV); await q.waitForSelector('text=Reading bank.csv');
+  await drop('year.xlsx', 'x'); await q.waitForFunction(() => /not an Excel workbook/.test(document.body.innerText)); await drop('bank.csv', CSV); await q.waitForSelector('text=Reading bank.csv');
   await go(q, 'activity'); const before = await state(q), tall = await q.locator('.txn').first().evaluate(e => e.getBoundingClientRect().height); ok(tall < 56, 'row ' + tall);
   const cats = () => q.evaluate(async () => { const { db } = await import('./js/state.js'); return db.h.txns.slice(-1)[0].cat; }), first = q.locator('.txn select').first(), was = await cats();
   await first.focus(); await first.evaluate(e => { e.dispatchEvent(new KeyboardEvent('keydown', { key: 'g', bubbles: true })); e.selectedIndex = 3; e.dispatchEvent(new Event('change', { bubbles: true })); }); await q.waitForTimeout(150); eq(await cats(), was); // on the way, not chosen yet
@@ -258,6 +259,40 @@ await t('the email script connects, starts in trial, and its backup can be resto
   await tap(a, 'Restore one of these'); await a.waitForSelector('dialog li'); await a.locator('dialog li button').first().click(); await a.locator('dialog').getByRole('button', { name: 'Restore' }).click(); await a.waitForTimeout(400); eq((await state(a)).txns, 1);
 });
 problems.splice(0, problems.length, ...problems.filter(x => !/status of (403|503)/.test(x))); // the refusals above are the point
+});
+await part('read', async () => {
+const KEYS = { ...STUB, 'keys.js': 'window.AppKeys={has:()=>true,get:async()=>"test-key",mountSettings(){}};' }, asked = []; let says = null;
+const cloud = (u, q) => { if (u.hostname !== 'api.anthropic.com') return null; const b = JSON.parse(q.postData()); asked.push(b); return { status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(says) }] }) }; };
+const p = await open({ width: 1366, stub: KEYS, cloud }), acct = async name => { await p.locator('main [name=acct]').selectOption({ label: name }); await p.waitForTimeout(120); }, see = text => p.waitForFunction(x => document.querySelector('main').innerText.includes(x), text), stored = () => p.evaluate(async () => { const { db } = await import('./js/state.js'); return db.h.txns.map(x => [x.date, x.desc, x.amt]).sort((a, b) => (a[0] + a[1] < b[0] + b[1] ? -1 : 1)); });
+const pick = async (button, files) => { const [c] = await Promise.all([p.waitForEvent('filechooser'), tap(p, button)]); await c.setFiles(files); };
+await tap(p, /Start my own/); await p.getByLabel('Choose a passphrase').fill(PASS); await p.getByLabel('Type it again').fill(PASS); await tap(p, 'Create it'); await p.waitForSelector('.nav');
+await p.evaluate(async () => { const { db } = await import('./js/state.js'), { add } = await import('./js/data/db.js'); await db.save([add('acct', { name: 'Checking', kind: 'checking', live: true }), add('acct', { name: 'Card', kind: 'card', owed: true, live: true })], 'x'); });
+await t('a statement PDF is read on the device, corrected, and added once', async () => {
+  await go(p, 'import'); await pick('Choose a file', { name: 'statement.pdf', mimeType: 'application/pdf', buffer: pdf(BANK) }); await see('5 transactions found'); await acct('Checking'); await see('add up to the statement'); ok(await p.getByRole('button', { name: 'Add 5 to Checking' }).count());
+  await p.locator('main button.row').filter({ hasText: 'Green Market' }).click(); const d = p.locator('dialog'); await d.getByLabel('Description').fill('Green Market, fixed'); await d.getByLabel('Amount').fill('14.00'); await d.getByRole('button', { name: 'Save' }).click(); await d.waitFor({ state: 'detached' }); await see('Green Market, fixed');
+  await p.locator('main button.row').filter({ hasText: 'Check 1189' }).click(); await d.getByRole('button', { name: 'Leave it out' }).click(); await d.waitFor({ state: 'detached' }); await see('Left out.'); await see('$29.21 away'); await tap(p, 'Add 4 to Checking'); await p.waitForTimeout(250);
+  const got = await stored(); eq(got.length, 4); ok(got.some(x => x[1] === 'Green Market, fixed' && x[2] === -1400)); eq(asked.length, 0);
+  await go(p, 'import'); await pick('Choose a file', { name: 'statement.pdf', mimeType: 'application/pdf', buffer: pdf(BANK) }); await see('5 transactions found'); await acct('Checking'); await see('already here'); ok(await p.getByRole('button', { name: 'Add 1 to Checking' }).count(), 'only the one left out is new'); await tap(p, 'Cancel');
+});
+const shot = async (h, name) => ({ name, mimeType: 'image/png', buffer: Buffer.from(await p.evaluate(h => { const c = document.createElement('canvas'); c.width = 600; c.height = h; const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, 600, h); g.fillStyle = '#000'; g.font = '30px sans-serif'; g.fillText('RIDE *TRIP $13.00', 20, 80); return c.toDataURL('image/png').split(',')[1]; }, h), 'base64') });
+await t('pictures go to Claude only after the notice, and their rows are checked first', async () => {
+  const R = (picture, date, name, amount, more) => ({ picture, date, name, detail: '', amount, way: 'out', status: 'posted', clear: true, ...more });
+  says = { card: true, opening: '', closing: '', closed: '', rows: [R(1, 'December 21, 2026', 'PAYMENT', '20.00', { way: 'in' }), R(1, 'December 20, 2026', 'RIDE *TRIP', '13.00'), R(1, 'December 20, 2026', 'RIDE *TRIP', '14.00'), R(2, 'December 20, 2026', 'RIDE *TRIP', '14.00'), R(2, 'December 5, 2026', 'BOOKS', '9.00', { clear: false }), R(2, '', 'LATER', '3.00', { status: 'pending' })] };
+  await go(p, 'import'); await pick('Choose pictures', [await shot(900, 'one.png'), await shot(900, 'two.png')]); await see('sends these 2 pictures to Anthropic'); eq(asked.length, 0); eq(await p.locator('.thumbs img').count(), 2);
+  await tap(p, 'Send and read'); await see('5 transactions found'); eq(asked.length, 1); eq(asked[0].messages[0].content.filter(c => c.type === 'image').length, 2); await acct('Card'); await see('Part of this was hard to read'); ok(/3\nnew|4\nnew/.test(await main(p)));
+  await p.getByRole('button', { name: 'Fix BOOKS' }).click(); await p.locator('dialog').getByRole('button', { name: 'Save' }).click(); await p.waitForTimeout(150); ok(!(await main(p)).includes('Worth checking')); await tap(p, 'Add 4 to Card'); await p.waitForTimeout(250); const got = await stored(); eq(got.length, 8); eq(got.filter(x => x[1] === 'RIDE *TRIP').map(x => x[2]).sort(), [-1300, -1400]); ok(got.some(x => x[1] === 'PAYMENT' && x[2] === 2000));
+});
+await t('a download after the pictures points out the look-alikes', async () => {
+  await go(p, 'import'); await pick('Choose a file', { name: 'card.csv', mimeType: 'text/csv', buffer: Buffer.from('Date,Description,Amount\n12/19/2026,RIDE TRIP HELP,13.00\n12/22/2026,NEW SHOP,8.00\n12/23/2026,OTHER SHOP,8.50') }); await p.waitForSelector('main [name=acct]'); await acct('Card'); await see('Looks like "RIDE *TRIP" on Dec 20'); ok(await p.getByRole('button', { name: 'Add 2 to Card' }).count());
+  await tap(p, 'Add RIDE TRIP HELP anyway'); ok(await p.getByRole('button', { name: 'Add 3 to Card' }).count()); await tap(p, 'Cancel');
+});
+await t('a scan, a long capture, a workbook, and a pasted picture', async () => {
+  await go(p, 'import'); await pick('Choose a file', { name: 'scan.pdf', mimeType: 'application/pdf', buffer: pdf([]) }); await see('This PDF is a scan'); await tap(p, 'Send and read'); await see('transactions found'); eq(asked[asked.length - 1].messages[0].content[1].type, 'document'); await tap(p, 'Cancel');
+  await pick('Choose pictures', await shot(5000, 'long.png')); await see('sends this picture'); await tap(p, 'Send and read'); await see('transactions found'); ok(asked[asked.length - 1].messages[0].content.filter(c => c.type === 'image').length > 3); await tap(p, 'Cancel');
+  await pick('Choose a file', { name: 'bank.xlsx', mimeType: 'application/octet-stream', buffer: Buffer.from(await writeWorkbook([{ name: 'About', rows: [['Hello']] }, { name: 'Rows', rows: [['Date', 'Payee', 'Amount'], ['12/01/2026', 'SHOP', -5], ['12/02/2026', 'PAY', 9]] }]).arrayBuffer()) }); await see('2 transactions found'); await tap(p, 'Cancel');
+  await p.getByLabel('Pasted transactions').evaluate((el, b) => { const d = new DataTransfer(); d.items.add(new File([Uint8Array.from(atob(b), c => c.charCodeAt(0))], 'clip.png', { type: 'image/png' })); el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true })); }, (await shot(700, 'x')).buffer.toString('base64')); await see('sends this picture');
+  await p.setViewportSize({ width: 375, height: 812 }); eq(await p.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0); eq(await p.locator('main button').evaluateAll(l => l.filter(b => b.getBoundingClientRect().height < 43.5).map(b => b.textContent)), []); await tap(p, 'Cancel');
+});
 });
 eq(problems, []); eq(outside, []);
 await browser.close(); server.close();

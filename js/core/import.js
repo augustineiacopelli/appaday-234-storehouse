@@ -1,11 +1,25 @@
-// Reads what banks hand out: CSV or pasted tables, OFX and QFX, QIF, and lists with one item per line.
+// Reads what banks hand out: CSV or pasted tables, OFX and QFX, and QIF. Lists and statements are in listing.js.
 // Every reader returns the same rows: { date, desc, amt, check, bal, cat, acct, note, pending }.
-import { parseDate } from './dates.js';
+import { dayNum, dayWithin, parseDate } from './dates.js';
+import { readPages } from './listing.js';
 import { toCents } from './money.js';
 import { matchRule } from './rules.js';
 
 const text = v => String(v == null ? '' : v).replace(/&amp;/g, '&').trim().replace(/\s+/g, ' ');
 const lower = v => text(v).toLowerCase();
+
+// toCents, plus what banks add around a number: currency signs and codes, CR and DR, a true minus sign, decimal commas.
+export function cents(v, comma) {
+  if (typeof v === 'number') return toCents(v);
+  let s = text(v).replace(/[\u2212\u2013]/g, '-').replace(/[\u00a3\u20ac\u00a5]/g, '').replace(/(^|[^A-Za-z])(USD|EUR|GBP|CAD|AUD)(?![A-Za-z])/i, '$1').trim(), way = 0;
+  const m = /^(.*\d\)?)\s*(CR|DR|C|D)\.?$/i.exec(s);
+  if (m) { s = m[1]; way = /^c/i.test(m[2]) ? 1 : -1; }
+  if (comma) s = s.replace(/[.\s'](?=\d{3})/g, '').replace(',', '.');
+  const c = toCents(s);
+  return c !== null && way ? way * Math.abs(c) : c;
+}
+// True when a file writes 12,50 for twelve and a half.
+const usesComma = rows => { let yes = 0, no = 0; rows.slice(0, 200).forEach(r => r.forEach(c => { const x = text(c); if (/^\D{0,5}\d[\d.\s]*,\d{2}\D{0,5}$/.test(x)) yes++; else if (/^\D{0,5}\d[\d,]*\.\d{1,2}\D{0,5}$/.test(x)) no++; })); return yes > no; };
 
 // ---------- identical rows are told apart by count ----------
 export const txnKey = t => [t.date, lower(t.desc), t.amt, t.acct].join('|');
@@ -16,7 +30,7 @@ export function newRows(incoming, existing) {
   const have = new Map(), seen = new Map();
   for (const t of existing) { const k = t.k || txnKey(t); have.set(k, (have.get(k) || 0) + 1); }
   return incoming.filter(t => {
-    const k = txnKey(t), n = (seen.get(k) || 0) + 1;
+    const k = t.k || txnKey(t), n = (seen.get(k) || 0) + 1;
     seen.set(k, n);
     return n > (have.get(k) || 0);
   });
@@ -55,32 +69,53 @@ const WORDS = {
   note: ['notes', 'note', 'comments', 'memo'],
   status: ['status', 'state']
 };
+// Words that only count when the rows can be looked at too, to see that the column holds what its name says.
+const MORE = {
+  date: ['datetime', 'date time', 'run date', 'started date', 'buchungsdatum', 'buchungstag', 'fecha', 'datum'],
+  desc: ['original statement', 'counterparty', 'narrative', 'narration', 'particulars', 'action', 'notes', 'note', 'name of sender/receiver'],
+  amount: ['net amount', 'net', 'amount', 'transaction amount', 'amt', 'gross', 'value'],
+  debit: ['outflow', 'debit amt', 'payments'], credit: ['inflow', 'credit amt'],
+  bal: ['current balance', 'account running balance', 'available balance', 'balance after'],
+  check: ['check or slip #', 'check serial number', 'cheque number', 'checknumber'], cat: ['category group/category'], acct: ['account number'], note: [], status: ['cleared']
+};
+const squash = v => lower(v).replace(/\([^)]*\)/g, '').replace(/[^a-z0-9#/]/g, '');
 // Banks list both a transaction and a posted date; the posted date is the one that matches the statement.
-const DATE_FIRST = ['posted date', 'post date', 'posting date', 'date posted'];
+const DATE_FIRST = ['posted date', 'post date', 'posting date', 'date posted', 'clearing date', 'completed date', 'settlement date', 'booking date'];
+const WAY = /^(debit|credit|dr|cr|db|withdrawal|deposit|money (in|out))$/i, MONEY_IN = /^(c|deposit|money in)/i;
+const isDay = x => !!(dayWithin(x, '2099-12-31') || dayWithin(x, '2099-12-31', 'dmy'));
+const mostly = (rows, c, f, share = 0.5) => { const v = rows.map(r => text(r[c])).filter(Boolean); return v.length > 0 && v.filter(f).length >= v.length * share; };
 
-export function guessColumns(header) {
-  const h = header.map(lower), out = {}, used = {};
-  const pick = (k, words) => { for (const w of words) { const i = h.indexOf(w); if (i >= 0 && !used[i]) { out[k] = i; used[i] = true; return; } } };
-  pick('date', DATE_FIRST.concat(WORDS.date));
+export function guessColumns(header, rows) {
+  const h = header.map(squash), out = {}, used = {}, comma = rows && usesComma(rows);
+  const fits = { date: isDay, amount: x => cents(x, comma) !== null, desc: x => !WAY.test(x) && cents(x, comma) === null };
+  const pick = (k, words) => { for (const w of words) { const i = h.indexOf(squash(w)); if (i >= 0 && !used[i] && (!rows || !rows.length || !fits[k] || mostly(rows, i, fits[k]))) { out[k] = i; used[i] = true; return; } } };
+  const words = k => (rows ? (k === 'amount' ? MORE[k] : WORDS[k].concat(MORE[k])) : WORDS[k]);
+  pick('date', DATE_FIRST.concat(words('date')));
   // A blank posted date beside a filled transaction date means the bank has not posted the row yet.
-  if (DATE_FIRST.includes(h[out.date])) pick('made', WORDS.date);
-  for (const k in WORDS) if (k !== 'date') pick(k, WORDS[k]);
+  if (DATE_FIRST.some(w => squash(w) === h[out.date])) pick('made', words('date'));
+  for (const k in WORDS) if (k !== 'date') pick(k, words(k));
   if (out.debit != null && out.credit != null) delete out.amount;
+  if (rows) {
+    pick('alt', ['type', 'transaction type', 'action']);
+    // Amounts with no sign at all, beside a column that says debit or credit.
+    if (out.amount != null && !rows.some(r => cents(r[out.amount], comma) < 0)) { const i = h.findIndex((_, c) => c !== out.amount && mostly(rows, c, x => WAY.test(x), 0.8)); if (i >= 0) { for (const k in out) if (out[k] === i) delete out[k]; out.way = i; } }
+  }
   return out;
 }
 export const columnsReady = c => c.date != null && c.desc != null && (c.amount != null || c.debit != null || c.credit != null);
 
 // No header row: tell columns apart by what is in them.
 function guessByContent(cells) {
+  const comma = usesComma(cells), toCents = x => cents(x, comma);
   const n = Math.max(...cells.map(r => r.length)), out = {}, sample = cells.slice(0, 60), money = [];
   for (let c = 0; c < n; c++) {
     const v = sample.map(r => text(r[c])).filter(Boolean);
     if (!v.length) continue;
     const share = f => v.filter(f).length / v.length;
-    if (out.date == null && share(x => parseDate(x)) > 0.8) out.date = c;
+    if (out.date == null && share(isDay) > 0.8) out.date = c;
     else if (share(x => /^(posted|pending|cleared)$/i.test(x)) > 0.8) out.status = c;
-    else if (share(x => /[.$(]/.test(x) && toCents(x) !== null) > 0.8) money.push(c);
-    else if (share(x => toCents(x) === null) > 0.6 && (out.desc == null || share(x => x.length > 8) > 0.6 && v.join('').length > sample.map(r => text(r[out.desc])).join('').length)) out.desc = c;
+    else if (share(x => /[.,$(\u00a3\u20ac]/.test(x) && toCents(x) !== null) > 0.8) money.push(c);
+    else if (share(x => toCents(x) === null) > 0.6 && (out.desc == null || v.join('').length > sample.map(r => text(r[out.desc])).join('').length)) out.desc = c;
   }
   const filled = c => sample.filter(r => text(r[c])).length;
   // Two part-filled money columns side by side are out and in; a full one after them is the running balance.
@@ -94,43 +129,52 @@ function guessByContent(cells) {
 
 export function readTable(cells) {
   for (let r = 0; r < Math.min(cells.length, 20); r++) {
-    const columns = guessColumns(cells[r]);
+    const columns = guessColumns(cells[r], cells.slice(r + 1).filter(x => x.length > cells[r].length / 2).slice(0, 60));
     if (columnsReady(columns) && !cells[r].some(c => parseDate(c))) return { header: cells[r], rows: cells.slice(r + 1), columns, signature: 'h:' + cells[r].map(lower).join('|') };
   }
   const width = Math.max(0, ...cells.map(r => r.length)), columns = guessByContent(cells);
   // A header we do not recognise still counts as a header when nothing in it is a date or an amount.
-  const odd = cells.length > 1 && cells[0].length > 1 && cells[0].every(c => !parseDate(c) && toCents(c) === null);
+  const odd = cells.length > 1 && cells[0].length > 1 && cells[0].every(c => !parseDate(c) && cents(c) === null);
   return { header: odd ? cells[0] : cells[0].map((_, i) => `Column ${i + 1}`), rows: odd ? cells.slice(1) : cells, columns: odd ? guessByContent(cells.slice(1)) : columns,
     signature: odd ? 'h:' + cells[0].map(lower).join('|') : 'n:' + width };
 }
-// 'mdy' unless a date in the file can only be day first.
-export const guessDateStyle = (rows, c) => (rows.some(r => { const m = /^(\d{1,2})[-/.](\d{1,2})[-/.]\d{2,4}/.exec(text(r[c])); return m && +m[1] > 12; }) ? 'dmy' : 'mdy');
+// 'mdy' unless a date in the file can only be day first, or it is written the way day-first countries do.
+export const guessDateStyle = (rows, c) => (rows.some(r => { const m = /^(\d{1,2})([-/.])\d{1,2}(?:[-/.]\d{2,4})?/.exec(text(r[c])); return m && (+m[1] > 12 || m[2] === '.'); }) || rows.some(r => /[\u00a3\u20ac]/.test(r.join(''))) ? 'dmy' : 'mdy');
 // Card files often write purchases as plain positive numbers.
 export const guessSign = (rows, columns, owed) => {
-  if (columns.amount == null) return 'normal';
-  const v = rows.map(r => toCents(r[columns.amount])).filter(x => x);
+  if (columns.amount == null || columns.way != null) return 'normal';
+  const comma = usesComma(rows), v = rows.map(r => cents(r[columns.amount], comma)).filter(x => x);
   return owed && v.filter(x => x > 0).length > v.length / 2 ? 'flipped' : 'normal';
 };
+export const guessFormat = (table, owed, today) => ({ columns: { ...table.columns }, dateStyle: guessDateStyle(table.rows, table.columns.date), sign: guessSign(table.rows, table.columns, owed), today });
 
-const NOT_POSTED = /pending|processing|authori[sz]/i;
-// fmt: { columns, sign, dateStyle }. Rows with no readable date or amount come back in bad, never dropped silently.
+// One file can hold several accounts, each named in a column. Each becomes a table of its own.
+export function byAccount(table) {
+  const c = table.columns.acct, names = c == null || !/^account(name|number)?$/.test(squash(table.header[c])) ? [] : [...new Set(table.rows.map(r => text(r[c])).filter(Boolean))];
+  if (names.length < 2 || names.length > 20) return [{ name: '', table }];
+  return names.map(name => ({ name, table: { ...table, rows: table.rows.filter(r => text(r[c]) === name), signature: `${table.signature}|=${lower(name)}` } }));
+}
+
+const NOT_POSTED = /pending|processing|authori[sz]|declined|failed|denied|cancell?ed|reverted/i, NOT_A_ROW = /^((beginning|ending|opening|closing|starting) balance|(grand )?totals?)\b/i;
+// fmt: { columns, sign, dateStyle, today }. today settles dates written with no year. Rows with no readable date or amount come back in bad, never dropped silently.
 export function tableRows(rows, fmt) {
-  const c = fmt.columns, out = [], bad = [];
-  const debits = c.debit == null ? [] : rows.map(r => toCents(r[c.debit])).filter(x => x);
-  const outIsNegative = debits.filter(x => x < 0).length > debits.length / 2;
+  const c = fmt.columns, out = [], bad = [], comma = usesComma(rows), toCents = x => cents(x, comma), day = x => (fmt.today ? dayWithin(x, fmt.today, fmt.dateStyle) : parseDate(x, fmt.dateStyle));
+  // Some banks write money out as a negative in its own column, and some do that to money in.
+  const minus = k => { const v = c[k] == null ? [] : rows.map(r => toCents(r[c[k]])).filter(x => x); return v.filter(x => x < 0).length > v.length / 2; }, outIsNegative = minus('debit'), inIsNegative = minus('credit');
   for (const r of rows) {
-    const at = k => (c[k] == null ? '' : text(r[c[k]])), date = parseDate(c.date == null ? '' : r[c.date], fmt.dateStyle);
+    const at = k => (c[k] == null ? '' : text(r[c[k]])), date = day(c.date == null ? '' : r[c.date]);
     let amt = null;
-    if (c.amount != null) { amt = toCents(r[c.amount]); if (amt !== null && fmt.sign === 'flipped') amt = -amt; }
+    if (c.amount != null) { amt = toCents(r[c.amount]); if (amt !== null && c.way != null) amt = MONEY_IN.test(at('way')) ? Math.abs(amt) : -Math.abs(amt); else if (amt !== null && fmt.sign === 'flipped') amt = -amt; }
     else {
       const d = toCents(at('debit')), k = toCents(at('credit'));
-      if (d !== null || k !== null) amt = (k || 0) + (outIsNegative ? d || 0 : -(d || 0));
+      if (d !== null || k !== null) amt = (inIsNegative ? -(k || 0) : k || 0) + (outIsNegative ? d || 0 : -(d || 0));
     }
-    const made = c.made != null && !at('date') && parseDate(r[c.made], fmt.dateStyle);
-    if (made) { out.push({ date: made, desc: at('desc'), amt: amt || 0, pending: true }); continue; }
+    const made = c.made != null && !at('date') && day(r[c.made]), desc = at('desc') || at('alt');
+    if (made) { out.push({ date: made, desc, amt: amt || 0, pending: true }); continue; }
+    if (!fmt.keep && NOT_A_ROW.test(desc) && (!date || amt === null)) continue;
     // A bank always says what a row was. A hand-kept spreadsheet may not, and its amount still counts.
-    if (!date || amt === null || !at('desc') && !fmt.keep) { bad.push(r); continue; }
-    out.push({ date, desc: at('desc') || 'No description', amt: amt || 0, check: at('check'), bal: c.bal == null ? null : toCents(at('bal')), cat: at('cat'), acct: at('acct'), note: at('note'), pending: NOT_POSTED.test(at('status')), ...(fmt.keep ? { row: r } : {}) });
+    if (!date || amt === null || !desc && !fmt.keep) { bad.push(r); continue; }
+    out.push({ date, desc: desc || 'No description', amt: amt || 0, check: at('check'), bal: c.bal == null ? null : toCents(at('bal')), cat: at('cat'), acct: at('acct'), note: at('note'), pending: NOT_POSTED.test(at('status')), ...(fmt.keep ? { row: r } : {}) });
   }
   return { rows: inOrder(out), bad };
 }
@@ -147,32 +191,6 @@ export function inOrder(rows) {
   }
   const list = newestFirst ? rows.slice().reverse() : rows;
   return list.map((r, i) => [r, i]).sort((x, y) => (x[0].date < y[0].date ? -1 : x[0].date > y[0].date ? 1 : x[1] - y[1])).map(x => x[0]);
-}
-
-// ---------- one item per line: description, date, amount ----------
-const LONE_MONEY = /^[+-]?\s*\$?\(?\$?[\d,]*\.\d{2}\)?$/;
-const PENDING = /^pending\b/i, POSTED = /^(posted|completed|cleared)( transactions| activity)?$/i;
-export function readStacked(src) {
-  const lines = src.split(/\r?\n/).map(text).filter(Boolean), out = [];
-  // "Pending" is a heading when a "Posted" heading follows it, and a label on one item when none does.
-  const heading = lines.findIndex(l => PENDING.test(l)), sections = heading >= 0 && lines.slice(heading).some(l => POSTED.test(l));
-  let words = [], waiting = false;
-  const add = (date, desc, line, pending) => { const amt = Math.abs(toCents(line)); out.push({ date, desc, amt: /^\+/.test(line) ? amt : -amt, pending }); };
-  for (let i = 0; i < lines.length; i++) {
-    const l = lines[i], date = parseDate(l);
-    if (POSTED.test(l)) { words = []; waiting = false; }
-    else if (PENDING.test(l)) waiting = true;
-    else if (date) {
-      const at = [1, 2, 3].map(k => i + k).find(k => lines[k] && LONE_MONEY.test(lines[k]));
-      if (at && words.length) add(date, words.slice(-2).join(' | '), lines[at], waiting || lines.slice(i, at).some(x => PENDING.test(x)));
-      if (at) i = at;
-      words = []; waiting = waiting && sections;
-    } else if (LONE_MONEY.test(l)) {
-      // An amount with "Pending" where its date would be.
-      if (waiting && words.length) { add('', words.slice(-2).join(' | '), l, true); words = []; waiting = sections; }
-    } else if (!/^(from .*|payment)$/i.test(l)) words.push(l);
-  }
-  return inOrder(out);
 }
 
 // ---------- OFX and QFX ----------
@@ -204,33 +222,49 @@ export function readQif(src) {
 }
 
 // Works out what a file is. Returns { kind, statements } or { kind: 'table', table }.
-export function readBankText(src) {
+export function readBankText(src, today) {
   if (/<OFX>|<STMTTRN>/i.test(src)) return { kind: 'ofx', statements: readOfx(src) };
   if (/^!Type:/im.test(src)) return { kind: 'qif', statements: [{ signature: 'qif', ledger: null, ...readQif(src) }] };
   const cells = parseDelimited(src);
   if (!cells.length) return { kind: 'empty', statements: [] };
   const oneColumn = cells.filter(r => r.filter(Boolean).length < 2 || r.length < 3).length > cells.length * 0.8;
-  if (oneColumn) { const rows = readStacked(src); if (rows.length) return { kind: 'list', statements: [{ signature: 'list', rows, bad: [], ledger: null }] }; }
+  if (oneColumn) { const got = readPages(src.split(/\r?\n/), today); if (got.rows.length) return { kind: 'list', statements: [{ signature: 'list', bad: [], ...got, ledger: null }] }; }
   return { kind: 'table', table: readTable(cells) };
 }
 
+// A picture, a statement and a download rarely word a purchase the same way, and may date it a few days apart. Rows with
+// the same amount in the same account within 4 days of one already here are pointed out, each stored one only once.
+export function lookAlikes(fresh, existing, taken) {
+  const near = (a, b) => Math.abs(dayNum(a) - dayNum(b)) <= 4, left = existing.filter(t => !t.del && !taken.has(t)), out = new Map();
+  fresh.forEach(r => { const i = left.findIndex(t => t.amt === r.amt && t.acct === r.acct && near(t.date, r.date)); if (i >= 0) out.set(r, left.splice(i, 1)[0]); });
+  return out;
+}
+
 // What an import would do, before anything is saved. existing is every transaction record, removed ones included.
-export function planImport({ rows, acct, existing, rules, cats, seq = 0, owed }) {
+// from and alike give back the rows they were handed. loose turns on the look-alike check. A row with keep set has been looked at and is added anyway.
+export function planImport({ rows, acct, existing, rules, cats, seq = 0, owed, loose }) {
   const byName = {};
   cats.forEach(c => { byName[lower(c.name)] = c.id; });
-  const posted = rows.filter(r => !r.pending).map(r => ({ ...r, acct: r.acctId || acct }));
-  const fresh = newRows(posted, existing), isFresh = new Set(fresh), gone = {}, restore = [];
+  const posted = rows.filter(r => !r.pending).map(r => ({ ...r, acct: r.acctId || acct, of: r }));
+  let fresh = newRows(posted, existing);
+  const isFresh = new Set(fresh), gone = {}, restore = [];
   existing.forEach(t => { if (t.del) { const k = t.k || txnKey(t); (gone[k] = gone[k] || []).push(t); } });
-  posted.forEach(r => { if (!isFresh.has(r)) { const g = gone[txnKey(r)]; if (g && g.length) restore.push(g.pop()); } });
+  posted.forEach(r => { if (!isFresh.has(r)) { const g = gone[r.k || txnKey(r)]; if (g && g.length) restore.push(g.pop()); } });
+  // Stored rows that an incoming row matched exactly cannot be a look-alike of another.
+  const same = {}, taken = new Set(); posted.forEach(r => { if (!isFresh.has(r)) { const k = r.k || txnKey(r); same[k] = (same[k] || 0) + 1; } });
+  existing.forEach(t => { const k = t.k || txnKey(t); if (same[k]) { same[k]--; taken.add(t); } });
+  const alike = loose ? lookAlikes(fresh.filter(r => !r.keep), existing, taken) : new Map();
+  fresh = fresh.filter(r => !alike.has(r));
   return {
+    from: fresh.map(r => r.of), alike: [...alike].map(([r, t]) => ({ row: r.of, txn: t })),
     fresh: fresh.map((r, i) => {
       const rule = matchRule(r.desc, rules);
-      const t = { t: 'txn', date: r.date, desc: r.desc, raw: r.desc, amt: r.amt, acct: r.acct, cat: rule ? rule.cat : byName[lower(r.cat)] || '', seq: seq + i + 1, k: txnKey(r), del: false };
+      const t = { t: 'txn', date: r.date, desc: r.desc, raw: r.desc, amt: r.amt, acct: r.acct, cat: rule ? rule.cat : byName[lower(r.cat)] || '', seq: seq + i + 1, k: r.k || txnKey(r), del: false };
       if (r.check) t.check = r.check;
       if (r.note) t.note = r.note;
       if (r.bal != null && !owed) t.bal = r.bal;
       return t;
     }),
-    already: posted.length - fresh.length - restore.length, restore, pending: rows.length - posted.length
+    already: posted.length - fresh.length - alike.size - restore.length, restore, pending: rows.length - posted.length
   };
 }

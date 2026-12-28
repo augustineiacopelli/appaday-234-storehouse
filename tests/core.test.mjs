@@ -145,7 +145,7 @@ await t('count dedupe', () => {
 const table = (src, owed) => { const r = I.readBankText(src); eq(r.kind, 'table'); const f = { columns: r.table.columns, dateStyle: I.guessDateStyle(r.table.rows, r.table.columns.date), sign: I.guessSign(r.table.rows, r.table.columns, owed) }; return I.tableRows(r.table.rows, f); };
 await t('CSV: quotes, commas, parentheses, minus styles, newest first', () => {
   const r = table('Account export\n\nDate,Description,Amount,Running Balance\n03/03/2026,"Smith, Jones ""& Co""",(12.50),"1,000.00"\n03/03/2026,Coffee,-3.10,"1,012.50"\n03/02/2026,Deposit,"$1,015.60",1015.60\n03/01/2026,Odd,12-,0\n,Total,5,\n');
-  eq(r.rows.map(x => [x.date, x.desc, x.amt]), [['2026-03-01', 'Odd', -1200], ['2026-03-02', 'Deposit', 101560], ['2026-03-03', 'Coffee', -310], ['2026-03-03', 'Smith, Jones "& Co"', -1250]]); eq(r.bad.length, 1);
+  eq(r.rows.map(x => [x.date, x.desc, x.amt]), [['2026-03-01', 'Odd', -1200], ['2026-03-02', 'Deposit', 101560], ['2026-03-03', 'Coffee', -310], ['2026-03-03', 'Smith, Jones "& Co"', -1250]]); eq(r.bad.length, 0);
 });
 await t('debit and credit columns, either sign', () => {
   eq(table('Date;Payee;Debit;Credit\n1/2/2026;A;5.00;\n1/3/2026;B;;7.00').rows.map(r => r.amt), [-500, 700]); eq(table('Date,Payee,Debit,Credit\n1/2/2026,A,-5.00,\n1/3/2026,B,,7.00').rows.map(r => r.amt), [-500, 700]);
