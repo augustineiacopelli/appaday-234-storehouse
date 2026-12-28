@@ -47,6 +47,13 @@ export const whichDay = a => (a.live ? 'The date of the newest posted transactio
 export const NO_DAY = 'Choose the day for this balance: the date of the newest posted transaction on the bank\'s list.';
 
 // ---------- add, change, close, delete ----------
+// Headings the household made, then the usual ones, then a new one.
+const NEW_HEADING = '+new', sameWords = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
+const ownHeadings = H => [...new Set(H.accts.map(a => a.group).filter(g => g && !Object.values(PLURAL).includes(g)))].sort((a, b) => a.localeCompare(b));
+function headings(H) {
+  const own = ownHeadings(H), item = g => [g, g];
+  return [['', 'Same as the account type'], ...(own.length ? [{ group: 'Your headings', items: own.map(item) }] : []), { group: 'Usual headings', items: Object.values(PLURAL).map(item) }, [NEW_HEADING, 'Make a new heading']];
+}
 const whichRate = v => (v.owed ? 'The APR on the statement. For a card, the one for purchases.' : ['investment', 'retirement', 'health', 'other'].includes(v.kind) ? 'Only if it pays a set rate. Leave it empty if it moves with the market.' : 'The APY your bank shows. Type 0 if it pays nothing.');
 export function editAcct(a) {
   const H = db.h, d = today(), base = a ? { ...a, counts: !a.skip } : { kind: 'checking', ...kindDefaults('checking'), counts: true, date: '' };
@@ -55,9 +62,14 @@ export function editAcct(a) {
     !a && { k: 'open', label: 'Balance now', type: 'money', help: HELP.acct.open, negative: true, hint: whichBalance }, !a && { k: 'date', label: 'As of', type: 'date', help: HELP.acct.date, props: { max: d }, hint: whichDay },
     { k: 'owed', label: 'This is money we owe', type: 'check', help: HELP.acct.owed }, { k: 'live', label: 'Update it from imported transactions', type: 'check', help: HELP.acct.live, hint: 'For accounts whose bank files you import. Others are typed on one quick screen.' }, { k: 'quick', label: 'Count it as quick cash', type: 'check', help: HELP.acct.quick }, { k: 'counts', label: 'Count it toward net worth', type: 'check', help: HELP.acct.counts },
     { k: 'rate', label: 'Interest rate or APY (% a year)', type: 'percent', max: 400, help: HELP.acct.rate, hint: whichRate, show: canRate }, { k: 'full', label: 'We pay this card off every month', type: 'check', help: HELP.acct.full, show: v => v.owed && v.kind === 'card' }, { k: 'payment', label: 'Monthly payment', type: 'money', help: HELP.acct.payment, show: v => v.owed }, { k: 'limit', label: 'Credit limit', type: 'money', help: HELP.acct.limit, show: v => v.owed && v.kind === 'card' },
-    { k: 'group', label: 'Heading to list it under', help: HELP.acct.group, hint: 'Leave empty to use the account type.' }].filter(Boolean);
+    { k: 'group', label: 'Heading to list it under', type: 'select', options: headings(H), help: HELP.acct.group }, { k: 'heading', label: 'New heading', help: HELP.acct.heading, props: { placeholder: 'Kids' }, show: v => v.group === NEW_HEADING }].filter(Boolean);
   const box = editor(a ? 'Edit account' : 'Add an account', fields, base, async v => {
-    const { open, date, counts, ...set } = v; set.skip = !counts;
+    const { open, date, counts, heading, ...set } = v; set.skip = !counts;
+    if (set.group === NEW_HEADING) {
+      if (!heading) return 'Type the new heading, or pick one from the list.';
+      // The same words in other capitals are the same heading.
+      set.group = [...ownHeadings(H), ...Object.values(PLURAL)].find(g => sameWords(g, heading)) || heading;
+    }
     if (!a && open !== null && !date) return NO_DAY;
     if (H.accts.some(x => x !== a && !x.closed && x.name.toLowerCase() === v.name.toLowerCase())) return 'Another account already has that name.';
     if (a) { await db.save([{ id: a.id, set }], 'Account changed'); toast('Saved', 'Undo', () => db.undo()); return; }
