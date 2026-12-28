@@ -1,6 +1,6 @@
 // Reads what banks hand out: CSV or pasted tables, OFX and QFX, and QIF. Lists and statements are in listing.js.
 // Every reader returns the same rows: { date, desc, amt, check, bal, cat, acct, note, pending }.
-import { dayNum, dayWithin, parseDate } from './dates.js';
+import { addDays, dayNum, dayWithin, parseDate } from './dates.js';
 import { readPages } from './listing.js';
 import { toCents } from './money.js';
 import { matchRule } from './rules.js';
@@ -201,6 +201,15 @@ export function gapBefore(rows, stored) {
   const known = last.bal != null && first.bal != null;
   if (known ? last.bal + first.amt === first.bal : dayNum(first.date) - dayNum(last.date) < 2) return null;
   return { from: last.date, to: first.date, sure: known };
+}
+
+// The first day an import takes rows from, or '' for all of them. days is the household's limit, counted back from today.
+// When the last import into this account is older than that, it reaches back to it, so a month away skips nothing.
+// What came from a spreadsheet or was typed says nothing about where a download left off.
+export function importFrom(days, today, stored) {
+  if (!(days > 0)) return '';
+  const cut = addDays(today, -days), last = stored.reduce((d, t) => (t.batch && t.date > d ? t.date : d), '');
+  return last && last < cut ? last : cut;
 }
 
 // ---------- OFX and QFX ----------

@@ -98,4 +98,8 @@ await t('days left out between two downloads', () => {
   eq(I.gapBefore(r('2026-12-20', -500, 4500), was), null, 'the balance carries on'); eq(I.gapBefore(r('2026-12-11', -500, 4000), was), { from: '2026-12-10', to: '2026-12-11', sure: true });
   eq(I.gapBefore(r('2026-12-13', -500), was), { from: '2026-12-10', to: '2026-12-13', sure: false }); eq(I.gapBefore(r('2026-12-11', -500), was), null); eq(I.gapBefore(r('2026-12-09', -500), was), null); eq(I.gapBefore(r('2026-12-20', -5), []), null);
 });
+await t('how far back an import goes', () => {
+  const t = (date, more) => ({ date, ...more }), T = '2026-12-28'; eq(I.importFrom(0, T, []), ''); eq(I.importFrom(undefined, T, []), ''); eq(I.importFrom(30, T, []), '2026-11-28');
+  eq(I.importFrom(30, T, [t('2026-12-20', { batch: 'x' })]), '2026-11-28'); eq(I.importFrom(30, T, [t('2026-10-03', { batch: 'x' }), t('2026-11-01', {})]), '2026-10-03', 'picks up where the last import ended'); eq(I.importFrom(30, T, [t('2024-05-01', { src: 'xls' })]), '2026-11-28', 'a spreadsheet does not pull in years');
+});
 done('reading');

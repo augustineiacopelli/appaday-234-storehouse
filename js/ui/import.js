@@ -5,18 +5,19 @@ import { acctOptions } from './txn.js';
 import { BY_COPYING, beforeSending } from './notice.js';
 import { db, view, today } from '../state.js';
 import { add } from '../data/db.js';
-import { byAccount, columnsReady, gapBefore, guessDateStyle, guessFormat, guessSign, planImport, readBankText, readTable, tableRows, txnKey } from '../core/import.js';
+import { byAccount, columnsReady, gapBefore, guessDateStyle, guessFormat, guessSign, importFrom, planImport, readBankText, readTable, tableRows, txnKey } from '../core/import.js';
 import { readPages } from '../core/listing.js';
 import { scanRows } from '../core/scan.js';
 import { openWorkbook } from '../core/xlsx.js';
 import { readPictures } from '../ai.js';
 import { usd } from '../core/money.js';
-import { fullDate, shortDate } from '../core/dates.js';
+import { addDays, fullDate, shortDate } from '../core/dates.js';
 import { catName } from '../core/household.js';
 
 const COLUMNS = { date: 'Date', desc: 'Description', amount: 'Amount', debit: 'Money out', credit: 'Money in', bal: 'Running balance', check: 'Check number', cat: 'Category', note: 'Note', status: 'Posted or pending', made: 'Date made (when it differs)', way: 'The word debit or credit', alt: 'Description, if the first is blank', acct: 'Account' };
 
 const PICTURE = /\.(png|jpe?g|webp|heic|heif|gif|bmp)$/i, ACCEPT = '.csv,.tsv,.txt,.ofx,.qfx,.qif,.xlsx,.pdf,text/csv,text/plain,application/pdf,image/*';
+export const REACH = [[0, 'Everything in the file'], [30, 'Last 30 days'], [45, 'Last 45 days'], [60, 'Last 60 days'], [90, 'Last 90 days'], [180, 'Last 6 months'], [365, 'Last 12 months']];
 const has = r => r.date && r.amt != null;
 
 export function open(src, name, acct) {
@@ -137,8 +138,14 @@ function review(s) {
   if (!p.acct) return h('div', null, top, h('section', { class: 'panel' }, pickAcct.wrap, h('p', { class: 'gap' }, `${got.rows.length} transactions found.`)), matcher);
   const name = H.acct[p.acct].name, all = db.all.filter(r => r.t === 'txn'), loose = p.loose || all.some(t => t.acct === p.acct && /^(lis|pdf|pic)/.test(t.src || ''));
   got.rows.forEach(r => { if (r.was) r.k = txnKey({ ...r.was, acct: p.acct }); });
-  const seq = H.txns.reduce((n, t) => Math.max(n, t.seq || 0), 0), plan = planImport({ rows: got.rows.filter(r => !r.skip && (r.pending || has(r))), acct: p.acct, existing: all, rules: H.rules, cats: H.cats, seq, owed, loose }), sorted = plan.fresh.filter(t => t.cat).length, backs = p.back ? plan.restore : [];
-  const alike = new Map(plan.alike.map(x => [x.row, x.txn])), odd = got.rows.filter(r => !r.pending && (r.look || r.skip || !has(r) || alike.has(r)));
+  const seq = H.txns.reduce((n, t) => Math.max(n, t.seq || 0), 0), plan = planImport({ rows: got.rows.filter(r => !r.skip && (r.pending || has(r))), acct: p.acct, existing: all, rules: H.rules, cats: H.cats, seq, owed, loose });
+  // Older rows are matched like the rest, so only ones that are truly new count as left out. A row corrected or kept by hand stays.
+  const reach = importFrom(Number(H.set.importDays), today(), H.txns.filter(t => t.acct === p.acct)), usual = reach && addDays(today(), -H.set.importDays), old = r => !p.older && !!reach && !!r.date && r.date < reach && !r.was && !r.keep;
+  const late = p.older ? 0 : plan.from.filter(old).length, newest = H.txns.reduce((d, t) => (t.acct === p.acct && t.date > d ? t.date : d), ''), missed = newest ? plan.from.filter(r => old(r) && r.date > newest).length : 0;
+  const couldBe = plan.from.filter(r => reach && r.date < reach && !r.was && !r.keep).length, kept = plan.from.map(r => !old(r));
+  plan.fresh = plan.fresh.filter((_, i) => kept[i]); plan.from = plan.from.filter((_, i) => kept[i]); plan.alike = plan.alike.filter(x => !old(x.row)); plan.restore = plan.restore.filter(t => p.older || !reach || t.date >= reach);
+  const sorted = plan.fresh.filter(t => t.cat).length, backs = p.back ? plan.restore : [];
+  const alike = new Map(plan.alike.map(x => [x.row, x.txn])), odd = got.rows.filter(r => !r.pending && !old(r) && (r.look || r.skip || !has(r) || alike.has(r)));
   const fix = r => editor('Fix this row', [{ k: 'date', label: 'Date', type: 'date', required: true }, { k: 'desc', label: 'Description', required: true }, { k: 'amt', label: 'Amount', type: 'money', required: true }, { k: 'way', label: 'Which way did it go?', type: 'select', options: { out: 'Money out', in: 'Money in' } }], { ...r, amt: r.amt == null ? null : Math.abs(r.amt), way: r.amt > 0 ? 'in' : 'out' }, async v => {
     if (!r.was && has(r)) r.was = { date: r.date, desc: r.desc, amt: r.amt };
     Object.assign(r, { date: v.date, desc: v.desc, amt: v.way === 'in' ? v.amt : -v.amt, skip: false, look: '' }); redraw();
@@ -159,10 +166,14 @@ function review(s) {
   const flow = way => Math.abs(plan.fresh.reduce((n, t) => n + (t.amt * way > 0 ? t.amt : 0), 0));
   const nothing = !plan.fresh.length && !backs.length, bad = got.bad.length, show = p.all ? 1e6 : 100, sum = got.rows.reduce((n, r) => n + (r.pending || r.skip ? 0 : r.amt || 0), 0), off = p.check && p.check.off + sum - (p.sum == null ? p.sum = sum : p.sum);
   const why = r => (!has(r) ? r.look || 'The date or amount is missing.' : r.skip ? r.look || 'Left out.' : alike.has(r) ? `Looks like "${alike.get(r).desc}" on ${shortDate(alike.get(r).date)}, already here.` : r.look), on = r => !r.skip && has(r) && !alike.has(r);
-  return h('div', null, top, h('section', { class: 'panel stack' }, pickAcct.wrap, h('div', { class: 'figs' }, [[plan.fresh.length, 'new'], [plan.already, 'already here'], [odd.length, 'worth checking'], [plan.pending, 'pending, skipped'], [bad + (p.missed || 0), 'not readable']].filter(([n], i) => n || !i).map(([n, w]) => h('div', { class: 'fig' }, h('b', null, n.toLocaleString('en-US')), h('span', { class: 'soft' }, w)))),
+  return h('div', null, top, h('section', { class: 'panel stack' }, pickAcct.wrap, h('div', { class: 'figs' }, [[plan.fresh.length, 'new'], [plan.already, 'already here'], [odd.length, 'worth checking'], [late, 'older, left out'], [plan.pending, 'pending, skipped'], [bad + (p.missed || 0), 'not readable']].filter(([n], i) => n || !i).map(([n, w]) => h('div', { class: 'fig' }, h('b', null, n.toLocaleString('en-US')), h('span', { class: 'soft' }, w)))),
     p.signature === 'pic' && h('p', null, 'Claude read these. Compare them with the pictures before you add them.'),
     p.check && (off ? h('p', { class: 'bad' }, `These rows are ${usd(Math.abs(off))} away from the statement's own balances. One may be missing, repeated or misread.`) : h('p', null, `The rows add up to the statement's own balances, ${usd(p.check.open)} to ${usd(p.check.close)}.`)),
     gap && h('p', { class: gap.sure ? 'bad' : 'warn' }, `${gap.sure ? 'Some transactions are missing' : 'There may be days missing'} between ${fullDate(gap.from)}, the newest one already in ${name}, and ${fullDate(gap.to)}, where this begins. ${gap.sure ? 'The bank\'s running balance does not carry on from there.' : 'If the account was used in between, those are not here.'} You can add these now, then download again from ${shortDate(gap.from)}. Nothing is added twice.`),
+    late > 0 && h('p', null, `Transactions from before ${fullDate(reach)} are left out.`, reach < usual && ' That is further back than usual, because it is the last day imported here.'),
+    missed > 0 && h('p', { class: 'warn' }, `${missed.toLocaleString('en-US')} of them ${missed === 1 ? 'is' : 'are'} later than ${fullDate(newest)}, the newest one already in ${name}. To fill that in, choose to go further back.`),
+    h('div', { class: 'filters' }, field({ k: 'reach', label: 'How far back to go', type: 'select', options: REACH, help: HELP.imp.days }, H.set.importDays, el => { p.older = false; db.save([{ id: 'set', set: { importDays: Number(el.value) } }], 'Import setting changed'); }).wrap),
+    couldBe > 0 && field({ k: 'older', label: 'Bring in the older ones too, just this time', type: 'check' }, p.older, el => { p.older = el.checked; redraw(); }).wrap,
     plan.fresh.length > 0 && h('p', null, `Money out ${usd(flow(-1))}, money in ${usd(flow(1))}.`),
     plan.fresh.length > 0 && h('p', { class: 'soft' }, `${sorted} sorted by your rules.${plan.pending ? ' Pending rows are left for later, once the bank posts them.' : ''}`),
     ledger && H.acct[p.acct].live && h('p', { class: 'soft' }, `The file says the balance was ${usd(owed ? -ledger.cents : ledger.cents)} on ${fullDate(ledger.date)}. Storehouse will use it.`),

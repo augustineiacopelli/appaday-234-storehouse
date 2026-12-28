@@ -106,6 +106,7 @@ export const HELP = {
   },
   shot: { to: 'Where this figure is saved. Choose an account you already have to give it a new balance, add it as a new account, or leave it out.' },
   imp: {
+    days: 'Many banks hand over years of transactions at once. Pick how far back to go, and older ones are left out. If you have not imported an account for longer than that, it goes back to where you left off, so no days are lost. Your choice is kept for every import.',
     acct: 'Choose the account these transactions came from, at the bank. If it is not in the list, add it under Accounts first.',
     columns: 'Every bank arranges its file differently. Look at the sample rows, and pick what each column holds from the list above it. A date, a description and an amount are enough. Set anything you do not need to Skip.',
     dates: 'Look at a date in the sample rows. If 3/14 means March 14, choose Month first. In the United States that is nearly always right.',
