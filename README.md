@@ -102,6 +102,10 @@ A rule gives new transactions a category by itself. Open a transaction and choos
 
 That matters when a bank writes only "Transfer" or "Withdrawal" for very different things. Made from a line like that, a rule starts with its amount, direction and account filled in. The form shows what the rule matches before you save it. A new rule is placed behind any that cover a special case of it, so a general rule does not take over from a precise one.
 
+### Taking something back
+
+Changing 20 or more transactions at once asks first, and says how many already had another category. If something still goes wrong, **More > Recent changes** lists what was changed on this device, even after closing the app. **Take it back** undoes one change and leaves everything you did since then alone. The oldest entries are dropped after a few hundred changes.
+
 ### The right account
 
 Two accounts at one bank often send files that look the same. Storehouse compares the file with what each account already has, the same amounts on the same days and any balance that agrees, and picks an account only when one clearly fits. Otherwise it asks. If you choose an account whose own transactions on those days do not match, it says so before anything is added, and names the one that does match.

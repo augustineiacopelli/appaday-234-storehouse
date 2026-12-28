@@ -2,6 +2,7 @@ import 'fake-indexeddb/auto';
 import { t, done, eq, ok } from './lib.mjs';
 import { createDb, add } from '../js/data/db.js';
 import { openStore } from '../js/data/store.js';
+import { canTakeBack, takeBack } from '../js/core/history.js';
 import { migrate, TooNew } from '../js/data/schema.js';
 import { readConfig, tokens } from '../js/data/auth.js';
 import { goodEmail, invite, readInvite, rulesText } from '../js/data/sync.js';
@@ -24,12 +25,22 @@ await t('undo: an edit, an addition', async () => {
   const c = add('txn', { date: '2026-01-02', amt: -2 }); await a.save([c], 'Added'); eq(a.h.txns.length, 2); await a.undo(); eq(a.h.txns.length, 1); eq(a.undoable, null);
   eq((await (await openStore('u1')).read('log')).length, 0, 'the sample is never stored');
 });
-await t('many small saves are folded together on opening', async () => {
+await t('many small saves are folded together on opening, and the newest stay as history', async () => {
   const a = createDb('c1'); await a.start(); await a.create(PASS, [{ id: 'set', t: 'set', schema: 1 }]);
-  for (let i = 0; i < 70; i++) a.save([{ id: 'n' + i % 7, set: { t: 'note', text: 'v' + i, del: false } }]);
-  await a.settled(); a.close();
-  const b = createDb('c1'); await b.start(); await b.unlock(PASS); await b.settled(); const s = await openStore('c1'); eq((await s.read('log')).length, 1); eq(b.get('n6').text, 'v69'); s.close(); b.close();
-  const c = createDb('c1'); await c.start(); await c.unlock(PASS); eq(c.all.length, 8);
+  for (let i = 0; i < 70; i++) await a.save([{ id: 'n' + i % 7, set: { t: 'note', text: 'v' + i, del: false } }]);
+  a.close(); const size = async () => { const s = await openStore('c1'), n = (await s.read('log')).length; s.close(); return n; };
+  const b = createDb('c1'); await b.start(); await b.unlock(PASS); await b.settled(); eq(await size(), 71, 'a day of edits is left alone');
+  for (let i = 70; i < 320; i++) { if (i === 319) await new Promise(r => setTimeout(r, 5)); await b.save([{ id: 'n' + i % 7, set: { text: 'v' + i } }]); }
+  b.close(); const c = createDb('c1'); await c.start(); await c.unlock(PASS); await c.settled(); eq(await size(), 201); eq([c.all.length, c.get('n4').text], [8, 'v319']); const now = await c.history(); c.close();
+  const d = createDb('c1'); await d.start(); await d.unlock(PASS); await d.settled(); eq([d.all.length, d.get('n4').text, await size()], [8, 'v319', 201]); eq(await d.history(), now); ok(now.reduce((n, c) => n + c.items.length, 0) > 190); eq(now[0].items[0].now, { text: 'v319' }); eq(now[0].items[0].was, { text: 'v312' }); d.close();
+});
+await t('one change is taken back later, and newer edits stay', async () => {
+  const wait = () => new Promise(r => setTimeout(r, 3)), a = createDb('h1'); await a.start(); await a.create(PASS, [{ id: 'set', t: 'set', schema: 1 }]);
+  const list = Array.from({ length: 6 }, (_, i) => ({ ...add('txn', { desc: 'T' + i, date: '2026-01-0' + (i + 1), amt: -100, cat: 'c' + i }), id: 't' + i })); list[5].set.parts = [{ cat: 'p', amt: -100 }];
+  await a.save(list, 'Import'); await wait(); await a.save(list.map(c => ({ id: c.id, set: { cat: 'wrong', parts: null } })), 'Oops'); await wait(); await a.save([{ id: 't1', set: { cat: 'fixed' } }], 'By hand'); await wait(); await a.save([{ id: 't2', set: { note: 'later' } }], 'Note'); a.close();
+  const b = createDb('h1'); await b.start(); await b.unlock(PASS); const past = await b.history(); eq(past.map(c => c.items.length), [1, 1, 6, 6]); eq(past[3].items.every(x => x.added), true); ok(canTakeBack(past[2]));
+  const back = takeBack(past[2], b.get); eq([back.changes.length, back.later], [5, 1]); await b.save(back.changes, 'Back'); eq(['t0', 't1', 't2', 't5'].map(id => b.get(id).cat), ['c0', 'fixed', 'c2', 'c5']); eq(b.get('t5').parts, [{ cat: 'p', amt: -100 }]); eq(b.get('t2').note, 'later'); await b.undo(); eq(b.get('t0').cat, 'wrong');
+  eq(takeBack(past[3], b.get).changes.length, 6); ok(!canTakeBack({ items: [{ t: 'acct', added: true }] })); b.close();
 });
 await t('migrations run in order, and older apps never touch newer data', () => {
   const steps = { 1: r => r.filter(x => x.t === 'txn').map(x => ({ id: x.id, set: { amt: x.dollars * 100 } })), 2: r => r.filter(x => x.t === 'txn').map(x => ({ id: x.id, set: { double: x.amt * 2 } })) };

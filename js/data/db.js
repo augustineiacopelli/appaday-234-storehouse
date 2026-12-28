@@ -5,7 +5,11 @@ import { newVault, openVault } from './vault.js';
 import { openStore } from './store.js';
 import { migrate } from './schema.js';
 
-const PAGE = 2000, MANY_PAGES = 60;
+import { changesIn } from '../core/history.js';
+
+// The log doubles as the history of changes. Opening folds it only once it has grown well past the household itself,
+// and even then the newest pages stay as they were.
+const PAGE = 2000, FOLD = { over: 300, keep: 200, bytes: 12e6 };
 const SEND = 300, pages = (list, n = PAGE) => Array.from({ length: Math.ceil(list.length / n) }, (_, i) => list.slice(i * n, (i + 1) * n));
 
 export function createDb(storeName) {
@@ -48,7 +52,13 @@ export function createDb(storeName) {
       const changes = migrate([...loaded.values()]);
       recs = loaded; vault = v; secrets = Object.fromEntries(sec.map(([k], i) => [k, vals[i]])); outbox = out.map(([k], i) => ({ k, changes: sent[i] }));
       db.mode = 'own';
-      if (log.length > MANY_PAGES) queue(async () => { const boxes = await Promise.all(pages([...recs.values()]).map(vault.seal)); await store.write([['log', 'clear'], ...boxes.map(b => ['log', 'add', b])]); });
+      const size = ([, b]) => b.ct.byteLength, base = Math.ceil(loaded.size / PAGE), extra = log.slice(base).reduce((n, x) => n + size(x), 0);
+      if (log.length > base + FOLD.over || extra > 2 * FOLD.bytes) {
+        let cut = log.length, room = FOLD.bytes;
+        while (cut && log.length - cut < FOLD.keep && size(log[cut - 1]) <= room) room -= size(log[--cut]);
+        const old = new Map(); lists.slice(0, cut).forEach(page => page.forEach(r => old.set(r.id, r)));
+        queue(async () => { const boxes = await Promise.all(pages([...old.values()]).map(vault.seal)); await store.write([['log', 'clear'], ...boxes.concat(log.slice(cut).map(x => x[1])).map(b => ['log', 'add', b])]); });
+      }
       if (changes.length) await db.save(changes);
       tell('open');
       return true;
@@ -77,6 +87,8 @@ export function createDb(storeName) {
     get undoable() { return undoing; },
     undo() { const u = undoing; undoing = null; return u ? db.save(u.changes) : Promise.resolve(); },
     settled: () => tail,
+    // Every change this device still remembers, newest first.
+    async history() { await tail; return db.mode === 'own' ? changesIn(await Promise.all((await store.read('log')).map(([, b]) => vault.open(b)))) : []; },
 
     // ---------- device settings, sealed like everything else ----------
     secret: k => secrets[k],
