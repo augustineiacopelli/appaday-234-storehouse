@@ -44,5 +44,6 @@ export function home() {
   const lead = !r.month.budget ? `${usd(r.month.spent, true)} spent so far this month` : gap > 0 ? `${usd(gap, true)} over the plan so far this month` : `${usd(-gap, true)} under the plan so far this month`;
   return h('div', null,
     h('div', { class: 'lead' }, h('div', { class: 'title' }, h('p', { class: 'soft', style: 'flex:1' }, r.date), arrangeButton('home', 'small onlead')), h('h1', { tabindex: '-1' }, lead), r.month.budget > 0 && h('p', { class: 'soft gap' }, `${usd(r.month.spent, true)} spent of ${usd(r.month.budget, true)} planned to today`)),
+    r.asOf.behind > 0 && h('section', { class: 'panel' }, h('p', null, h('b', null, `The newest transaction is from ${r.asOf.txns}. `), 'Anything spent since then is not counted yet, so the month may look better than it is.'), h('div', { class: 'btns' }, go('Import a file', '#/import', 'main'))),
     setupCard(), deck('home', cards, FIRST), h('p', { class: 'soft', style: 'padding:0 16px 12px' }, `Transactions through ${r.asOf.txns}. Balances last entered ${r.asOf.balances}. ${sync.text}.`));
 }

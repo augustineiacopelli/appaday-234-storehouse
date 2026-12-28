@@ -1,6 +1,6 @@
 // Gathers one day's report from the household. The email, Home and the AI facts all read this one object,
 // so they cannot disagree.
-import { addDays, addMonths, fullDate, monthEnd, shortDate, weekday } from './dates.js';
+import { addDays, addMonths, dayNum, fullDate, monthEnd, shortDate, weekday } from './dates.js';
 import { usd } from './money.js';
 import { acctName, catName } from './household.js';
 import { isSplit, partsOf } from './ledger.js';
@@ -11,6 +11,9 @@ import { flagged, review } from './review.js';
 import { findSubs } from './subs.js';
 
 export const catLabel = (h, t) => (isSplit(t) ? 'Split: ' : '') + [...new Set(partsOf(t).map(p => catName(h, p.cat)))].join(', ');
+
+// Days since the newest transaction, once it is long enough to throw the month off. A long weekend is not.
+const late = days => (days >= 5 ? days : 0);
 
 // Checking over the next days: { rows, low, start, daily } or null when there is no checking account.
 export function cashAhead(h, bal, today, days) {
@@ -49,7 +52,7 @@ export function buildReport(h, today, opts = {}) {
     low: ahead && { bal: ahead.low.bal, date: shortDate(ahead.low.date), through: shortDate(addDays(today, 14)) },
     recent: past.map(t => ({ date: shortDate(t.date), desc: t.desc, amt: t.amt, cat: catLabel(h, t), acct: acctName(h, t.acct) })),
     balances: open.filter(a => a.quick).map(line).concat({ name: 'Quick cash', cents: bal.quick(today), total: true }, shown.map(line)), moreBalances: rest.length - shown.length,
-    asOf: { txns: last ? fullDate(last.date) : 'no imports yet', balances: newest ? fullDate(newest) : 'no one yet' }
+    asOf: { txns: last ? fullDate(last.date) : 'no imports yet', balances: newest ? fullDate(newest) : 'no one yet', behind: last ? late(dayNum(today) - dayNum(last.date)) : 0 }
   };
 }
 

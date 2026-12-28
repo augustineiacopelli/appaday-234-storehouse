@@ -640,7 +640,7 @@ return { PER_YEAR, payee, subId, findSubs };
 
 // js/core/report.js
 core.report = (function () {
-  const { addDays, addMonths, fullDate, monthEnd, shortDate, weekday } = core.dates;
+  const { addDays, addMonths, dayNum, fullDate, monthEnd, shortDate, weekday } = core.dates;
   const { usd } = core.money;
   const { acctName, catName } = core.household;
   const { isSplit, partsOf } = core.ledger;
@@ -653,6 +653,9 @@ core.report = (function () {
 // so they cannot disagree.
 
 const catLabel = (h, t) => (isSplit(t) ? 'Split: ' : '') + [...new Set(partsOf(t).map(p => catName(h, p.cat)))].join(', ');
+
+// Days since the newest transaction, once it is long enough to throw the month off. A long weekend is not.
+const late = days => (days >= 5 ? days : 0);
 
 // Checking over the next days: { rows, low, start, daily } or null when there is no checking account.
 function cashAhead(h, bal, today, days) {
@@ -691,7 +694,7 @@ function buildReport(h, today, opts = {}) {
     low: ahead && { bal: ahead.low.bal, date: shortDate(ahead.low.date), through: shortDate(addDays(today, 14)) },
     recent: past.map(t => ({ date: shortDate(t.date), desc: t.desc, amt: t.amt, cat: catLabel(h, t), acct: acctName(h, t.acct) })),
     balances: open.filter(a => a.quick).map(line).concat({ name: 'Quick cash', cents: bal.quick(today), total: true }, shown.map(line)), moreBalances: rest.length - shown.length,
-    asOf: { txns: last ? fullDate(last.date) : 'no imports yet', balances: newest ? fullDate(newest) : 'no one yet' }
+    asOf: { txns: last ? fullDate(last.date) : 'no imports yet', balances: newest ? fullDate(newest) : 'no one yet', behind: last ? late(dayNum(today) - dayNum(last.date)) : 0 }
   };
 }
 
@@ -763,13 +766,14 @@ function renderEmail(r) {
     add('Where the money is', table(r.balances.map(b => row2(b.total ? `<strong>${esc(b.name)}</strong>` : esc(b.name), usd(b.cents), b.note ? esc(b.note) : '', b.total ? 'font-weight:700' : '')).join('')), r.balances.map(b => `${b.name}: ${usd(b.cents)}`), r.moreBalances ? `Largest first. ${r.moreBalances} more in Storehouse.` : '');
     if (r.charts) r.charts.forEach(c => { s.push(section(c.title, `<img src="${esc(c.src)}" width="560" alt="${esc(c.alt)}" style="display:block;width:100%;max-width:560px;height:auto;border:0;border-radius:4px">`)); t.push(c.title.toUpperCase(), c.alt, ''); });
   }
+  const behind = r.asOf.behind ? `The newest transaction is from ${r.asOf.txns}. Anything spent since then is not counted yet.` : '';
   const pre = r.summaryOnly ? 'Your Storehouse report is ready.' : `${lead} Checking ${usd(r.checking.now, true)}. ${n(r.review.length, 'item needs', 'items need')} a look.`;
-  const head = `<tr><td style="background:${C.deep};padding:20px"><div style="${F}font-size:14px;color:#d5e8dc">${esc(r.household)}, ${esc(r.date)}</div><h1 style="${F}margin:6px 0 0;font-size:26px;line-height:1.25;font-weight:700;color:#ffffff">${esc(lead)}</h1></td></tr>`
+  const head = `<tr><td style="background:${C.deep};padding:20px"><div style="${F}font-size:14px;color:#d5e8dc">${esc(r.household)}, ${esc(r.date)}</div><h1 style="${F}margin:6px 0 0;font-size:26px;line-height:1.25;font-weight:700;color:#ffffff">${esc(lead)}</h1>${behind ? `<div style="${F}font-size:15px;line-height:1.45;color:#ffffff;padding-top:8px">${esc(behind)}</div>` : ''}</td></tr>`
     + (r.summaryOnly ? '' : `<tr><td class="cd" style="background:${C.card};padding:18px 14px 18px 20px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>${figure('This month', usd(r.month.spent, true), r.month.budget ? `of ${usd(r.month.budget, true)} planned` : 'No plan yet', '33%')}${figure('Checking', usd(r.checking.now, true), `28-day average ${usd(r.checking.avg, true)}`, '32%')}${figure('Net worth', usd(r.net.now, true), esc(netNote), '35%')}</tr></table></td></tr>`);
   const foot = `Figures use transactions through ${r.asOf.txns} and balances entered by ${r.asOf.balances}.`;
   const html = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><meta name="supported-color-schemes" content="light dark"><title>${esc(r.subject)}</title><style>@media (prefers-color-scheme:dark){.pg{background:#101613!important}.cd{background:#1a231e!important;border-top-color:#101613!important}.tx,.cd div,.ln{color:#e8efea!important}.sf,.cd .sf{color:#a5b5ac!important}.ln{border-top-color:#2e3a33!important}.bd{color:#ff9a90!important}.lk{color:#7fd3a6!important}}</style></head><body class="pg" style="margin:0;padding:0;background:${C.page}"><div style="display:none;max-height:0;overflow:hidden">${esc(pre)}</div><table role="presentation" class="pg" width="100%" cellpadding="0" cellspacing="0" style="background:${C.page}"><tr><td align="center" style="padding:0"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px">${head}${s.join('')}<tr><td style="padding:18px 20px 28px">${p(esc(foot) + `<br><a href="${esc(r.url)}" style="color:${C.deep}" class="lk">Open Storehouse</a>`, `font-size:13px;color:${C.soft}`).replace('<div', '<div class="sf"')}</td></tr></table></td></tr></table></body></html>`;
   const figs = r.summaryOnly ? [] : [`This month: ${usd(r.month.spent, true)} of ${usd(r.month.budget, true)} planned`, `Checking: ${usd(r.checking.now)} (28-day average ${usd(r.checking.avg)})`, `Net worth: ${usd(r.net.now, true)}. ${netNote}`];
-  return { subject: r.subject, html, text: [`${r.household}, ${r.date}`, lead, '', ...figs, '', ...t, foot, r.url].join('\n') };
+  return { subject: r.subject, html, text: [`${r.household}, ${r.date}`, lead, ...(behind ? [behind] : []), '', ...figs, '', ...t, foot, r.url].join('\n') };
 }
 return { renderEmail };
 })();
@@ -807,6 +811,7 @@ function factsText(h, r, today, tasks = { open: [], done: [] }) {
   const subs = findSubs(h, today), often = { week: 'weekly', '2week': 'every 2 weeks', halfmonth: 'twice a month', month: 'monthly', quarter: 'every 3 months', year: 'yearly' };
   return [
     `DATE: ${today}`,
+    r.asOf.behind ? `NEWEST TRANSACTION: ${r.asOf.txns}. Later spending has not been imported yet, so the month looks better than it is. Say so, and do not praise the pace.\n` : '',
     part('GROUPS OVER PLAN THIS MONTH', r.over.length ? r.over.map(g => `${g.name}: spent ${usd(g.spent)}, planned ${usd(g.budget)}; year ${usd(g.ySpent)} of ${usd(g.yBudget)}`) : ['None']),
     `28-DAY AVERAGE OF THE LOWEST CHECKING BALANCE EACH DAY: ${usd(r.checking.avg)}\n`,
     part('BALANCES', r.balances.map(b => `${b.name} | ${usd(b.cents)}`).concat(`Net worth | ${usd(r.net.now)}`)),

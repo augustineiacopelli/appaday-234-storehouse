@@ -6,9 +6,10 @@ import { code } from '../tools/make-worker.mjs';
 import { backupsToRemove } from '../js/core/backups.js';
 import { buildSample } from '../js/data/sample.js';
 import { renderEmail } from '../js/core/email.js';
+import { factsText } from '../js/core/facts.js';
+import { addDays } from '../js/core/dates.js';
 import { buildReport } from '../js/core/report.js';
 import { household } from '../js/core/household.js';
-import { addDays } from '../js/core/dates.js';
 
 const recipe = JSON.parse(fs.readFileSync(new URL('../sample/harper.json', import.meta.url), 'utf8')), DAY = '2026-12-27', sample = buildSample(recipe, DAY);
 const copy = (email = {}, at = '2026-12-27T11:00:00.000Z', more = {}) => ({ app: 'storehouse', schema: 1, at, records: sample.map(r => (r.t === 'set' ? { ...r, timezone: 'America/Chicago', email: { ...r.email, on: true, trial: true, hour: 6, to: ['a@example.com', 'b@example.com'], summaryOnly: false, ai: true, ...email }, ...more } : r)) });
@@ -58,4 +59,8 @@ await t('backups: 30 days, 12 months, and the end of every year', () => {
   const last = addDays('2024-01-01', 1199); ok(names.includes(`storehouse-${last}.json`)); ok(names.includes('storehouse-2024-12-31.json') && names.includes('storehouse-2025-12-31.json')); ok(names.length >= 40 && names.length <= 44, String(names.length)); eq(backupsToRemove(['storehouse-latest.json', 'my notes.txt']), []);
 });
 await t('a backup can be listed and restored, and nothing else can be read', () => { const g = ready(); g.go('save', { copy: copy() }); eq(g.names(), ['storehouse-2026-12-27.json', 'storehouse-latest.json']); eq(g.go('restoreList').list, [{ name: 'storehouse-2026-12-27.json' }]); eq(g.go('restore', { name: 'storehouse-2026-12-27.json' }).copy.records.length, copy().records.length); ok(!g.go('restore', { name: 'storehouse-latest.json' }).ok && !g.go('restore', { name: '../x' }).ok && !g.go('restore', { name: 'storehouse-2020-01-01.json' }).ok); });
+await t('old transactions are pointed out in the email and to Claude, recent ones are not', () => {
+  const h = household(copy().records), last = h.txns[h.txns.length - 1].date, at = n => { const d = addDays(last, n), r = buildReport(h, d, { url: 'x' }); return [renderEmail(r), factsText(h, r, d)]; };
+  const [near, nearFacts] = at(4), [far, farFacts] = at(5); ok(!near.html.includes('not counted yet') && !nearFacts.includes('NEWEST')); ok(far.html.includes('not counted yet') && far.text.includes('not counted yet') && farFacts.includes('NEWEST TRANSACTION'));
+});
 done('worker');

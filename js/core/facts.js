@@ -29,6 +29,7 @@ export function factsText(h, r, today, tasks = { open: [], done: [] }) {
   const subs = findSubs(h, today), often = { week: 'weekly', '2week': 'every 2 weeks', halfmonth: 'twice a month', month: 'monthly', quarter: 'every 3 months', year: 'yearly' };
   return [
     `DATE: ${today}`,
+    r.asOf.behind ? `NEWEST TRANSACTION: ${r.asOf.txns}. Later spending has not been imported yet, so the month looks better than it is. Say so, and do not praise the pace.\n` : '',
     part('GROUPS OVER PLAN THIS MONTH', r.over.length ? r.over.map(g => `${g.name}: spent ${usd(g.spent)}, planned ${usd(g.budget)}; year ${usd(g.ySpent)} of ${usd(g.yBudget)}`) : ['None']),
     `28-DAY AVERAGE OF THE LOWEST CHECKING BALANCE EACH DAY: ${usd(r.checking.avg)}\n`,
     part('BALANCES', r.balances.map(b => `${b.name} | ${usd(b.cents)}`).concat(`Net worth | ${usd(r.net.now)}`)),

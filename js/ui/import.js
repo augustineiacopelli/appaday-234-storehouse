@@ -2,9 +2,10 @@
 import { HELP } from './help.js';
 import { ask, askedTitle, btn, crumbs, editor, field, h, head, linkBtn, openRow, panel, pickFile, row, rows, toast, go, optionList, money } from './parts.js';
 import { acctOptions } from './txn.js';
+import { BY_COPYING, beforeSending } from './notice.js';
 import { db, view, today } from '../state.js';
 import { add } from '../data/db.js';
-import { byAccount, columnsReady, guessDateStyle, guessFormat, guessSign, planImport, readBankText, readTable, tableRows, txnKey } from '../core/import.js';
+import { byAccount, columnsReady, gapBefore, guessDateStyle, guessFormat, guessSign, planImport, readBankText, readTable, tableRows, txnKey } from '../core/import.js';
 import { readPages } from '../core/listing.js';
 import { scanRows } from '../core/scan.js';
 import { openWorkbook } from '../core/xlsx.js';
@@ -91,47 +92,34 @@ export async function dropped(files) {
   if (location.hash.split('?')[0] !== '#/import') { location.hash = '#/import'; await new Promise(r => setTimeout(r, 0)); }
   await openFiles(files);
 }
-const BY_COPYING = 'On an iPhone, iPad or Mac, press and hold the words in the picture, choose Select All, then Copy. On Android, use Google Lens. On Windows, use Text actions in the Snipping Tool. Then paste them on this page. If the bank\'s own web page shows the list, copying the rows from there is best of all.';
+const COPY_ROWS = BY_COPYING + ' Then paste them on this page. If the bank\'s own web page shows the list, copying the rows from there is best of all.';
 export function importer(args) {
   const H = db.h, s = view.imp;
   if (!H.accts.length) return h('div', null, crumbs('Activity', '#/activity'), head('Import'), panel('Add an account first', 'Storehouse needs to know which account a file belongs to.', h('div', { class: 'btns' }, go('Add an account', '#/accounts', 'main'))));
   if (s) return review(s);
-  if (view.pics) return beforeSending(view.pics);
+  if (view.pics) return sending(view.pics);
   const text = h('textarea', { 'aria-label': 'Pasted transactions', placeholder: 'Paste rows copied from your bank\'s website, or a screenshot', rows: 6 }), last = H.txns.filter(t => t.batch).sort((a, b) => (a.batch < b.batch ? 1 : -1))[0], batch = last && H.txns.filter(t => t.batch === last.batch);
   const take = files => openFiles(files, args.acct);
   text.addEventListener('paste', e => { const f = [...(e.clipboardData ? e.clipboardData.files : [])]; if (f.length) { e.preventDefault(); take(f); } });
   return h('div', null, crumbs('Activity', '#/activity'), head('Import'),
     panel('Choose a file from your bank', 'Any CSV, Excel, OFX, QFX or QIF download works, whatever its columns, and so does a PDF statement. These are read on this device.', h('p', { class: 'wide-only soft' }, 'You can also drop files anywhere on this page.'), h('div', { class: 'btns' }, btn('Choose a file', () => pickFile(ACCEPT, take, true), 'main'))),
-    panel('No download? Use screenshots', 'Choose one or more pictures of the transactions. Claude reads them with your own key, and you check the rows before anything is saved.', h('div', { class: 'btns' }, btn('Choose pictures', () => pickFile('image/*', take, true))), h('details', null, h('summary', null, 'Without a Claude key'), h('p', { class: 'soft prose' }, BY_COPYING))),
+    panel('No download? Use screenshots', 'Choose one or more pictures of the transactions. Claude reads them with your own key, and you check the rows before anything is saved.', h('div', { class: 'btns' }, btn('Choose pictures', () => pickFile('image/*', take, true))), h('details', null, h('summary', null, 'Without a Claude key'), h('p', { class: 'soft prose' }, COPY_ROWS))),
     panel('Or paste', 'A copied table works, and so does a list with a name, a date and an amount on separate lines, in any order.', text, h('div', { class: 'btns' }, btn('Read it', () => { if (text.value.trim()) open(text.value, 'pasted rows', args.acct); else toast('Paste something first.'); }))),
     batch && panel('Last import', `${batch.length} transactions into ${H.acct[last.acct] ? H.acct[last.acct].name : 'an account'} on ${fullDate(last.batch.slice(0, 10))}.`, h('div', { class: 'btns' }, btn('Undo this import', () => ask('Undo the whole import?', `${batch.length} transactions leave the ledger, and so does any change made to them since. You can import the file again.`, 'Undo import', async () => { await db.save([...batch.map(t => ({ id: t.id, set: { del: true, k: 'undone|' + t.id } })), ...H.bals.filter(b => b.batch === last.batch).map(b => ({ id: b.id, set: { del: true } }))], 'Import undone'); toast('Import undone'); }, true)))),
     H.fmts.length > 0 && panel('Remembered layouts', 'Storehouse knows these files on sight.', rows(H.fmts.map(f => h('li', { class: 'row' }, h('span', { class: 'l' }, f.name, h('span', { class: 'soft' }, H.acct[f.acct] ? H.acct[f.acct].name : '')), linkBtn('Forget', () => db.save([{ id: f.id, set: { del: true } }], 'Layout forgotten')))))));
 }
 
-
 // ---------- pictures: say what leaves the device, then send ----------
-function beforeSending(p) {
-  const redraw = () => view.redraw(), parts = p.files.flatMap(f => f.parts), what = p.pdf ? 'this PDF' : p.files.length === 1 ? 'this picture' : `these ${p.files.length} pictures`;
-  const send = async () => {
-    if (p.busy) return; p.busy = `Reading ${what}...`; redraw();
-    try {
-      const got = await readPictures(parts, (n, all) => { if (n) { p.busy = `Reading ${n + 1} of ${all}...`; redraw(); } });
-      if (view.pics !== p) return;
-      if (got) {
-        const read = scanRows(got, today());
-        if (read.rows.length) { start(p.pdf ? p.files[0].name : what, [{ signature: 'pic', loose: true, ...read, seen: p.files.map(f => f.thumb).filter(Boolean) }], p.acct); return; }
-        toast('No transactions were found in there.');
-      }
-    } catch (e) { toast(e.message); }
-    p.busy = ''; if (view.pics === p) redraw();
-  };
-  return h('div', null, crumbs('Activity', '#/activity'), head(p.pdf ? 'Read this PDF with Claude?' : p.files.length > 1 ? 'Read these pictures with Claude?' : 'Read this picture with Claude?', btn('Cancel', () => { view.pics = null; redraw(); }, 'small')),
-    h('section', { class: 'panel' }, p.why && h('p', null, p.why), h('p', { class: 'prose' }, h('b', null, `Reading sends ${what} to Anthropic`), ', the company that makes Claude, using your own key. Everything that shows goes along, so crop out account numbers and anything else that is not needed. Storehouse does not keep a copy. It usually costs a few cents.'),
-      !p.pdf && h('ul', { class: 'thumbs' }, p.files.map((f, i) => h('li', null, h('img', { src: f.thumb, alt: `Picture ${i + 1}, ${f.name}` }), btn('Remove', () => { p.files.splice(i, 1); if (!p.files.length) view.pics = null; redraw(); }, 'small', { 'aria-label': `Remove picture ${i + 1}`, disabled: !!p.busy })))),
-      h('div', { class: 'btns' }, btn(p.busy || 'Send and read', send, 'main', { disabled: !!p.busy }), !p.pdf && btn('Add more', () => pickFile('image/*', f => openFiles(f, p.acct), true), '', { disabled: !!p.busy })),
-      p.busy && h('p', { class: 'soft', role: 'status' }, 'This can take up to a minute for each few pictures.')),
-    panel('Rather not send it?', p.pdf ? 'Open the PDF, copy the rows, and paste them on the import page. For a scan, use your device\'s own text copying.' : BY_COPYING));
-}
+const sending = p => beforeSending(p, { back: ['Activity', '#/activity'], redraw: () => view.redraw(), cancel: () => { view.pics = null; view.redraw(); }, add: () => pickFile('image/*', f => openFiles(f, p.acct), true),
+  instead: p.pdf ? 'Open the PDF, copy the rows, and paste them on the import page. For a scan, use your device\'s own text copying.' : COPY_ROWS,
+  read: async (parts, step, what) => {
+    const got = await readPictures(parts, step);
+    if (view.pics !== p) return true;
+    if (!got) return false;
+    const read = scanRows(got, today());
+    if (!read.rows.length) { toast('No transactions were found in there.'); return false; }
+    start(p.pdf ? p.files[0].name : what, [{ signature: 'pic', loose: true, ...read, seen: p.files.map(f => f.thumb).filter(Boolean) }], p.acct); return true;
+  } });
 
 function review(s) {
   const H = db.h, p = s.parts[s.at], owed = !!(H.acct[p.acct] && H.acct[p.acct].owed), redraw = () => view.redraw();
@@ -166,6 +154,7 @@ function review(s) {
     toast(`${plan.fresh.length} added${left ? `, ${left} to sort` : ''}`, 'Undo', () => db.undo()); location.hash = left ? '#/review' : '#/activity';
   };
   // A card's statement cannot set the balance of a checking account, or the other way around.
+  const gap = plan.already ? null : gapBefore(got.rows, H.txns.filter(t => t.acct === p.acct));
   const ledger = p.ledger && (p.card == null || p.card === owed) ? p.ledger : null;
   const flow = way => Math.abs(plan.fresh.reduce((n, t) => n + (t.amt * way > 0 ? t.amt : 0), 0));
   const nothing = !plan.fresh.length && !backs.length, bad = got.bad.length, show = p.all ? 1e6 : 100, sum = got.rows.reduce((n, r) => n + (r.pending || r.skip ? 0 : r.amt || 0), 0), off = p.check && p.check.off + sum - (p.sum == null ? p.sum = sum : p.sum);
@@ -173,6 +162,7 @@ function review(s) {
   return h('div', null, top, h('section', { class: 'panel stack' }, pickAcct.wrap, h('div', { class: 'figs' }, [[plan.fresh.length, 'new'], [plan.already, 'already here'], [odd.length, 'worth checking'], [plan.pending, 'pending, skipped'], [bad + (p.missed || 0), 'not readable']].filter(([n], i) => n || !i).map(([n, w]) => h('div', { class: 'fig' }, h('b', null, n.toLocaleString('en-US')), h('span', { class: 'soft' }, w)))),
     p.signature === 'pic' && h('p', null, 'Claude read these. Compare them with the pictures before you add them.'),
     p.check && (off ? h('p', { class: 'bad' }, `These rows are ${usd(Math.abs(off))} away from the statement's own balances. One may be missing, repeated or misread.`) : h('p', null, `The rows add up to the statement's own balances, ${usd(p.check.open)} to ${usd(p.check.close)}.`)),
+    gap && h('p', { class: gap.sure ? 'bad' : 'warn' }, `${gap.sure ? 'Some transactions are missing' : 'There may be days missing'} between ${fullDate(gap.from)}, the newest one already in ${name}, and ${fullDate(gap.to)}, where this begins. ${gap.sure ? 'The bank\'s running balance does not carry on from there.' : 'If the account was used in between, those are not here.'} You can add these now, then download again from ${shortDate(gap.from)}. Nothing is added twice.`),
     plan.fresh.length > 0 && h('p', null, `Money out ${usd(flow(-1))}, money in ${usd(flow(1))}.`),
     plan.fresh.length > 0 && h('p', { class: 'soft' }, `${sorted} sorted by your rules.${plan.pending ? ' Pending rows are left for later, once the bank posts them.' : ''}`),
     ledger && H.acct[p.acct].live && h('p', { class: 'soft' }, `The file says the balance was ${usd(owed ? -ledger.cents : ledger.cents)} on ${fullDate(ledger.date)}. Storehouse will use it.`),

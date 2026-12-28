@@ -93,6 +93,16 @@ These are the same steps the app shows under Settings, Setup steps. Do them in a
 
 **Check before you add.** Choose any row to correct it or leave it out. Rows that are hard to read, or that look like something already in that account, are listed first under Worth checking. Pending charges wait until they post.
 
+### Balances from a picture
+
+**Accounts > From a picture** reads account balances from screenshots, to add accounts or update the ones you have. The same choice is on **Enter balances**. It saves the most work when one page lists several accounts. For one or two, typing is quicker.
+
+It uses your own Claude key, and the app says what is sent and waits for you to choose Send. You then see each figure beside the picture and say which account it goes to. Storehouse prefers a Current balance over an Available one, says when only an older or available figure was showing, and shows how far each balance moves from what it had. Nothing is saved until you choose Save, and Undo takes it back. An account's last digits are shown to tell two alike accounts apart, and are never saved.
+
+### Days you skip
+
+Nothing has to be done every day. Download from the last day you imported, or earlier: repeats are skipped. If a download begins after the newest transaction already in that account, Storehouse says which days may be missing, and is certain when the bank's file has a running balance. Once the newest transaction is five days old, Home and the email say that later spending is not counted yet. A balance you type stands until you enter a newer one.
+
 ### Adding, closing and deleting accounts
 
 Open **Accounts** and choose **Add**. To change one, tap it and choose **Edit**. An account you no longer have should be **closed**: it leaves the entry screens and stops counting from that day, and its history stays. **Delete** is only for one added by mistake, so it is offered only when the account has no transactions.
@@ -216,5 +226,5 @@ node tests/rules.test.mjs firestore.jar    the rules and two-device sync, on Goo
 - One household for each browser. One currency, US dollars.
 - Every AppADay app shares one web address, which is why the household is encrypted with your passphrase.
 - Clearing the browser's data removes the household from that device. Save a backup, or share it.
-- Tested so far in Chrome with sample data, and against Google's Firestore emulator and stand-ins for Apps Script. Not yet tested: Google sign-in on a real iPhone, two real phones, the script on a real Google account, the email in real inboxes, Claude reading a real screenshot, PDF statements from real banks, and Safari.
+- Tested so far in Chrome with sample data, and against Google's Firestore emulator and stand-ins for Apps Script. Not yet tested: Google sign-in on a real iPhone, two real phones, the script on a real Google account, the email in real inboxes, Claude reading a real screenshot of transactions or balances, PDF statements from real banks, and Safari.
 - It is a tool for keeping track, not financial advice.

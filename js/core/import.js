@@ -193,6 +193,16 @@ export function inOrder(rows) {
   return list.map((r, i) => [r, i]).sort((x, y) => (x[0].date < y[0].date ? -1 : x[0].date > y[0].date ? 1 : x[1] - y[1])).map(x => x[0]);
 }
 
+// Days between the newest transaction already here and the first one arriving: { from, to, sure } or null. A running
+// balance settles it either way. Without one, a whole day with nothing in it is only worth a mention.
+export function gapBefore(rows, stored) {
+  const had = stored.filter(t => t.src !== 'hand'), last = had[had.length - 1], first = rows.find(r => !r.pending && !r.skip && r.date);
+  if (!last || !first || first.date <= last.date) return null;
+  const known = last.bal != null && first.bal != null;
+  if (known ? last.bal + first.amt === first.bal : dayNum(first.date) - dayNum(last.date) < 2) return null;
+  return { from: last.date, to: first.date, sure: known };
+}
+
 // ---------- OFX and QFX ----------
 const plainText = s => text(s.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&#39;|&apos;/g, "'").replace(/&quot;/g, '"').replace(/&nbsp;/g, ' '));
 export function readOfx(src) {

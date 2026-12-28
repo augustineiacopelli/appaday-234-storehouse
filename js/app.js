@@ -16,6 +16,7 @@ import { bills, debt, goals } from './ui/ahead.js';
 import { backup, categories, people, settings } from './ui/settings.js';
 import { sharing } from './ui/sharing.js';
 import { morning } from './ui/morning.js';
+import { shots } from './ui/shots.js';
 import { compare, movein } from './ui/movein.js';
 import { forgot, join, locked, openSample, setup, start, welcome } from './ui/welcome.js';
 import { startTheme } from './ui/theme.js';
@@ -24,7 +25,7 @@ import { endTour, tour } from './ui/tour.js';
 const PORTFOLIO = 'https://augustineiacopelli.github.io/appaday/';
 // [screen, tab, keeps typing]. A screen that keeps typing is not redrawn when a sync arrives.
 const ROUTES = {
-  home: [home, 'home'], activity: [activity, 'activity'], import: [importer, 'activity', true], budget: [budget, 'budget'], plan: [plan, 'budget', true], accounts: [accounts, 'accounts'], account: [account, 'accounts'], balances: [quickEntry, 'accounts', true],
+  home: [home, 'home'], activity: [activity, 'activity'], import: [importer, 'activity', true], budget: [budget, 'budget'], plan: [plan, 'budget', true], accounts: [accounts, 'accounts'], account: [account, 'accounts'], balances: [quickEntry, 'accounts', true], shots: [shots, 'accounts', true],
   more: [more, 'more'], review: [review, 'more'], rules: [rules, 'more'], flags: [flags, 'more'], bills: [bills, 'more'], subs: [subs, 'more'], charts: [charts, 'home'], goals: [goals, 'more'], debt: [debt, 'more'], reports: [reports, 'more'], payroll: [payroll, 'more'], notes: [notes, 'more'], statement: [statement, 'more', true], tour: [tour, 'more'],
   settings: [settings, '', true], people: [people, ''], categories: [categories, ''], sharing: [sharing, '', true], email: [morning, '', true], backup: [backup, ''], setup: [setup, ''], movein: [movein, 'more', true], compare: [compare, 'more', true]
 };
@@ -104,7 +105,7 @@ db.on(why => {
 sync.on(state => { drawState(); if (state === 'toonew') render(); });
 const flush = () => setTimeout(() => { if (stale && !typing()) render(); });
 document.addEventListener('focusout', flush); document.addEventListener('dialogclosed', flush);
-window.addEventListener('hashchange', () => { view.arrange = ''; document.querySelectorAll('dialog[open]').forEach(d => d.close()); if (where().name !== 'import') { view.imp = null; view.pics = null; } render(); });
+window.addEventListener('hashchange', () => { view.arrange = ''; document.querySelectorAll('dialog[open]').forEach(d => d.close()); if (where().name !== 'import') { view.imp = null; view.pics = null; } if (where().name !== 'shots') view.shots = null; render(); });
 window.addEventListener('online', () => sync.run());
 window.addEventListener('focus', () => { if (db.mode === 'own') sync.run(); });
 window.addEventListener('unhandledrejection', e => { console.error(e.reason); toast('Something went wrong. Your last change may not be saved.'); });

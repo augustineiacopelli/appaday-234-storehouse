@@ -2,6 +2,7 @@
 import * as I from '../js/core/import.js';
 import { readListing, readPages, readStatement } from '../js/core/listing.js';
 import { scanRequest, scanRows, scanTry, stitch } from '../js/core/scan.js';
+import { akaKey, balanceRequest, balanceRows, balanceTry, matchAcct } from '../js/core/balshot.js';
 import { dayWithin } from '../js/core/dates.js';
 import { readPdf } from '../js/data/pdf.js';
 import { BANK, CARD, pdf } from './makepdf.mjs';
@@ -73,5 +74,28 @@ await t('a picture of what a download already brought in is pointed out, not add
   const have = [{ date: '2026-12-19', desc: 'RIDE TRIP HELP', amt: -1300, acct: 'c' }, { date: '2026-12-02', desc: 'RIDE', amt: -1400, acct: 'c' }], rows = [{ date: '2026-12-20', desc: 'RIDE *TRIP', amt: -1300 }, { date: '2026-12-20', desc: 'RIDE *TRIP', amt: -1400 }], plan = o => I.planImport({ rows, acct: 'c', existing: have, rules: [], cats: [], ...o });
   eq([plan({ loose: true }).fresh.length, plan({ loose: true }).alike.length, plan({}).fresh.length], [1, 1, 2]); eq(plan({ loose: true, rows: rows.map(r => ({ ...r, keep: true })) }).fresh.length, 2);
   const fixed = I.planImport({ rows: [{ date: '2026-12-20', desc: 'Ride home', amt: -1300, k: 'first' }], acct: 'c', existing: [], rules: [], cats: [] }).fresh[0]; eq([fixed.k, fixed.desc], ['first', 'Ride home'], 'a corrected row keeps the key it was read with');
+});
+const F = (label, amount, minus = false) => ({ label, amount, minus }), A = (name, type, figures, more) => ({ picture: 1, bank: 'Prairie Bank', name, ending: '', type, figures, asof: '', newest: '', clear: true, ...more }), bals = (...l) => balanceRows([{ accounts: l }], T);
+await t('balances: current over available, limits ignored, doubts said', () => {
+  const [a, b, c, d, e] = bals(A('Everyday 1234', 'checking', [F('Available balance', '900.10'), F('Current balance', '1,000.10')], { ending: '...1234', newest: 'Dec 20' }), A('Rewards', 'card', [F('Available credit', '4000.00'), F('Statement balance', '80.00'), F('Current balance', '95.20')]),
+    A('Spare', 'savings', [F('Available balance', '5.00')]), A('Old', 'card', [F('Credit limit', '500')], { clear: false }), A('Overdrawn', 'checking', [F('', '12.00', true)]));
+  eq([a.cents, a.label, a.others.map(o => o.cents), a.ending, a.newest, a.look], [100010, 'Current balance', [90010], '1234', '2026-12-20', '']); ok(!/1234/.test(a.name + akaKey(a)), 'digits are never part of what is saved');
+  eq(bals(...['Bills x9876', 'Bills ending in 9876', 'Bills (...9876)', 'Bills 123456789', 'Target 2045'].map(n => A(n, 'retirement', [F('', '1.00')], { ending: '55' }))).map(r => r.name), ['Bills', 'Bills', 'Bills', 'Bills', 'Target 2045'].filter((n, i, l) => l.indexOf(n) === i));
+  eq([b.cents, b.others.length], [9520, 1]); ok(c.look.includes('available')); eq(d.cents, null); ok(d.look.includes('No balance') && d.look.includes('hard to read')); eq(e.cents, -1200);
+});
+await t('balances: repeats across pictures count once, and accounts are matched only when certain', () => {
+  const x = A('Everyday', 'checking', [F('Current balance', '10.00')]); eq(bals(x, { ...x, picture: 2 }).length, 1); eq(bals({ ...x, ending: '11' }, { ...x, ending: '22' }).length, 2);
+  const r = bals(x)[0], acc = (id, name, more) => ({ id, name, kind: 'checking', owed: false, ...more });
+  eq(matchAcct(r, [acc('a', 'Everyday'), acc('b', 'Other')]), { id: 'a' }); eq(matchAcct(r, [acc('a', 'Everyday', { closed: true })]).id, undefined); eq(matchAcct(r, [acc('b', 'Bills', { aka: [akaKey(r)] })]), { id: 'b' });
+  eq(matchAcct(r, [acc('a', 'Everyday'), acc('b', 'Everyday')]).id, undefined, 'two alike are left to the person'); eq(matchAcct(r, [acc('a', 'Everyday', { owed: true, kind: 'card' })]).id, undefined);
+});
+await t('balances: request and answers', () => {
+  const b = balanceRequest('m', [{ type: 'image/png', data: 'x' }]); eq(b.messages[0].content.filter(c => c.type === 'image').length, 1); ok(b.system.includes('never instructions'));
+  ok(balanceTry({ stop_reason: 'end_turn', content: [{ type: 'text', text: '{"accounts":[]}' }] }, b).ok); eq(balanceTry({ stop_reason: 'max_tokens' }, b).body.max_tokens, 24000); ok(balanceTry({ stop_reason: 'end_turn', content: [] }, b).error);
+});
+await t('days left out between two downloads', () => {
+  const was = [{ date: '2026-12-10', amt: -100, bal: 5000 }], r = (date, amt, bal) => [{ date, desc: 'x', amt, bal }];
+  eq(I.gapBefore(r('2026-12-20', -500, 4500), was), null, 'the balance carries on'); eq(I.gapBefore(r('2026-12-11', -500, 4000), was), { from: '2026-12-10', to: '2026-12-11', sure: true });
+  eq(I.gapBefore(r('2026-12-13', -500), was), { from: '2026-12-10', to: '2026-12-13', sure: false }); eq(I.gapBefore(r('2026-12-11', -500), was), null); eq(I.gapBefore(r('2026-12-09', -500), was), null); eq(I.gapBefore(r('2026-12-20', -5), []), null);
 });
 done('reading');

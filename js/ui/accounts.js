@@ -15,12 +15,12 @@ const PLURAL = { checking: 'Checking', savings: 'Savings', cash: 'Cash', card: '
 
 export function accounts() {
   const H = db.h, B = bal(), d = today(), since = view.since || addDays(d, -30), open = H.accts.filter(a => !a.closed || a.closed > d), closed = H.accts.filter(a => !open.includes(a)), range = view.range || 'year';
-  if (!H.accts.length) return h('div', null, head('Accounts'), panel('Add your first account', 'Start with checking. Add savings, cards, loans and the house when you are ready; net worth counts everything you add.', h('div', { class: 'btns' }, btn('Add an account', () => editAcct(null), 'main'))));
+  if (!H.accts.length) return h('div', null, head('Accounts'), panel('Add your first account', 'Start with checking. Add savings, cards, loans and the house when you are ready; net worth counts everything you add.', h('div', { class: 'btns' }, btn('Add an account', () => editAcct(null), 'main'), go('Add several from a picture', '#/shots'))));
   const now = B.net(d), was = B.net(since), groups = {};
   open.forEach(a => { const g = a.group || PLURAL[a.kind] || 'Other'; (groups[g] = groups[g] || []).push(a); });
   const series = netSeries(H, B, range === 'all' ? '1990-01-01' : addDays(d, range === 'year' ? -365 : -90), d).map(p => ({ date: p.date, v: p.net })), year = range === 'all' ? series : null;
   const goals = (H.set.milestones || []).filter(m => now && m > now.net), trend = goals.length ? netSeries(H, B, addDays(d, -365), d) : [];
-  return h('div', null, head('Accounts', go('Balances', '#/balances', 'main small'), btn('Add', () => editAcct(null), 'small', { 'aria-label': 'Add an account' })),
+  return h('div', null, head('Accounts', go('Balances', '#/balances', 'main small'), btn('Add', () => editAcct(null), 'small', { 'aria-label': 'Add an account' }), go('From a picture', '#/shots', 'small')),
     h('div', { class: 'two' }, h('section', { class: 'panel' }, asked(h('p', { class: 'soft' }, 'Net worth'), 'Net worth', HELP.acct.worth), h('h2', { style: 'font-size:30px;margin:0' }, now ? usd(now.net, true) : 'No balances yet'), now && h('p', { class: 'soft' }, `${usd(now.assets, true)} owned, ${usd(now.debts, true)} owed. ${was ? `${moved(now.net, was.net)} since ${shortDate(since)}.` : ''}`),
       h('div', { class: 'gap' }, seg('Chart range', { quarter: '90 days', year: '12 months', all: 'All' }, range, k => { view.range = k; view.redraw(); }), h('div', { class: 'gap' }, lineChart(year || series, { label: 'Net worth', half: true })))),
     h('section', { class: 'panel side' }, h('div', { class: 'title' }, h('h2', null, 'Balances'), h('label', { class: 'soft' }, 'Compare with ', h('input', { type: 'date', value: since, max: d, style: 'width:auto;min-height:44px', onchange: e => { view.since = e.target.value || null; view.redraw(); } }))),
@@ -41,8 +41,8 @@ function milestones() {
 // out, so they would count twice once they post. The day has to be the last one the balance covers for the same reason.
 const whichBalance = a => (!a.live ? a.owed ? 'What you still owe, as a plain number. For a loan, use the principal balance.' : 'What it holds or is worth. If the bank shows two, use Current, not Available.'
   : a.owed ? 'What you owe, as a plain number. Use Current balance, not Statement balance or Available credit.' : 'If the bank shows two, use Current (or Posted), not Available. Available already has pending charges taken out.');
-const whichDay = a => (a.live ? 'The date of the newest posted transaction on the bank\'s list. Skip the pending ones. It is often a few days ago, not today.' : 'The day this balance was true. Today is fine if you are looking at it now.');
-const NO_DAY = 'Choose the day for this balance: the date of the newest posted transaction on the bank\'s list.';
+export const whichDay = a => (a.live ? 'The date of the newest posted transaction on the bank\'s list. Skip the pending ones. It is often a few days ago, not today.' : 'The day this balance was true. Today is fine if you are looking at it now.');
+export const NO_DAY = 'Choose the day for this balance: the date of the newest posted transaction on the bank\'s list.';
 
 // ---------- add, change, close, delete ----------
 export function editAcct(a) {
@@ -60,7 +60,7 @@ export function editAcct(a) {
     if (a) { await db.save([{ id: a.id, set }], 'Account changed'); toast('Saved', 'Undo', () => db.undo()); return; }
     const rec = add('acct', { ...set, order: H.accts.length });
     await db.save([rec, ...(open !== null && open !== undefined ? [add('bal', { acct: rec.id, date, cents: open })] : [])], 'Account added'); toast(`${v.name} added`);
-  }, { save: a ? 'Save' : 'Add account' });
+  }, { save: a ? 'Save' : 'Add account', extra: a ? null : close => btn('Use a picture instead', () => { close(); location.hash = '#/shots'; }) });
   // Picking a type sets the usual switches for it, which can still be changed.
   const f = box.box.querySelector('form').elements;
   f.kind.addEventListener('change', () => { const k = kindDefaults(f.kind.value); for (const n in k) if (f[n].checked !== k[n]) f[n].click(); });
@@ -115,5 +115,5 @@ export function quickEntry() {
   };
   return h('div', null, crumbs('Accounts', '#/accounts'), head('Enter balances'), h('section', { class: 'panel stack narrow' }, h('p', { class: 'soft prose' }, 'If the bank shows two balances, use Current, not Available. Enter moves to the next one. Leave a line empty to keep its last value.'),
     field({ k: 'date', label: 'Balances at the end of', type: 'date', help: HELP.acct.entry, props: { max: d } }, date, el => { view.entryDate = el.value || null; view.redraw(); }).wrap, field({ k: 'live', label: 'Show accounts that update from imports too', type: 'check', help: HELP.acct.entryLive, hint: view.entryLive ? 'For checking and cards, set the date above to the newest posted transaction on the bank\'s list, not today, and leave pending ones out.' : 'Use this to set one right from a statement.' }, view.entryLive, el => { view.entryLive = el.checked; view.redraw(); }).wrap,
-    list.length ? rows(list.map(line)) : h('p', null, 'Every account updates from imports, so there is nothing to type.'), btn('Save balances', save, 'main')));
+    list.length ? rows(list.map(line)) : h('p', null, 'Every account updates from imports, so there is nothing to type.'), h('div', { class: 'btns' }, btn('Save balances', save, 'main'), go('Read them from a picture', '#/shots'))));
 }

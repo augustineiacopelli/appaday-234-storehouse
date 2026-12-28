@@ -24,10 +24,10 @@ async function twice(body, read, key) {
   throw new Error(t.error);
 }
 // files: [{ type, data }], six pictures to a request. Returns the answers in order, or null when there is no key.
-export async function readPictures(files, onstep) {
+export async function readPictures(files, onstep, request = scanRequest, read = scanTry) {
   const key = window.AppKeys ? await window.AppKeys.get() : null, out = [];
   if (!key) return null;
   const model = await window.AppModels.get('sonnet');
-  for (let i = 0; i < files.length; i += 6) { if (onstep) onstep(i, files.length); out.push(await twice(scanRequest(model, files.slice(i, i + 6)), scanTry, key)); }
+  for (let i = 0; i < files.length; i += 6) { if (onstep) onstep(i, files.length); out.push(await twice(request(model, files.slice(i, i + 6)), read, key)); }
   return out;
 }

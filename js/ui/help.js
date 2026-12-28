@@ -98,6 +98,7 @@ export const HELP = {
     pass: 'It works like the key to a safe. Storehouse asks for it each time you open it on this device. Pick a short sentence that you will remember and others would not guess, and write it down somewhere safe.',
     invite: 'The first person finds it in their own Storehouse, under Settings, Sharing. It is a long link. Paste all of it.'
   },
+  shot: { to: 'Where this figure is saved. Choose an account you already have to give it a new balance, add it as a new account, or leave it out.' },
   imp: {
     acct: 'Choose the account these transactions came from, at the bank. If it is not in the list, add it under Accounts first.',
     columns: 'Every bank arranges its file differently. Look at the sample rows, and pick what each column holds from the list above it. A date, a description and an amount are enough. Set anything you do not need to Skip.',
