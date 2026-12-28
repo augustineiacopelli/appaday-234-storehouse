@@ -22,8 +22,11 @@ export function svg(tag, props, ...kids) {
 const PATHS = {
   home: 'M4 11 12 4l8 7v9h-5v-6H9v6H4z', activity: 'M4 6h16M4 12h16M4 18h10', budget: 'M5 20V10M12 20V4M19 20v-7', accounts: 'M3 9l9-5 9 5zM5 9v8M10 9v8M14 9v8M19 9v8M3 20h18', more: 'M5 12h.01M12 12h.01M19 12h.01',
   gear: 'M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zM12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M18.7 5.3l-2.1 2.1M7.4 16.6l-2.1 2.1',
-  lock: 'M6 11h12v9H6zM8.5 11V7.5a3.5 3.5 0 0 1 7 0V11', close: 'M6 6l12 12M18 6 6 18', portfolio: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z'
+  lock: 'M6 11h12v9H6zM8.5 11V7.5a3.5 3.5 0 0 1 7 0V11', close: 'M6 6l12 12M18 6 6 18'
 };
+// The same picture as the app's icon, in its own colors whatever the theme. The drawing is "warehouse" from Lucide (ISC license).
+export const logo = () => svg('svg', { viewBox: '0 0 36 36', width: 36, height: 36, 'aria-hidden': 'true' }, svg('rect', { width: 36, height: 36, rx: 8, fill: '#289664' }),
+  svg('path', { transform: 'translate(6.6 6) scale(.95)', fill: 'none', stroke: '#fff', 'stroke-width': 2.2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', d: 'M18 21V10a1 1 0 0 0-1-1H7a1 1 0 0 0-1 1v11M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 1.132-1.803l7.95-3.974a2 2 0 0 1 1.837 0l7.948 3.974A2 2 0 0 1 22 8zM6 13h12M6 17h12' }));
 export const icon = name => svg('svg', { viewBox: '0 0 24 24', width: 24, height: 24, fill: 'none', stroke: 'currentColor', 'stroke-width': name === 'more' ? 3.4 : 1.9, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' }, svg('path', { d: PATHS[name] }));
 
 export const money = (c, whole) => h('span', { class: c > 0 ? 'in' : null }, (c > 0 ? '+' : '') + usd(c, whole));

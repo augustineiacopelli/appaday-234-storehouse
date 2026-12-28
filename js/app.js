@@ -1,5 +1,5 @@
 // Start-up, the frame around every screen, and the router.
-import { h, icon, toast, btn, onHomeScreen } from './ui/parts.js';
+import { h, icon, logo, toast, btn, onHomeScreen } from './ui/parts.js';
 import { db, isSample, report, sync, view } from './state.js';
 import { courier } from './ui/courier.js';
 import { home } from './ui/home.js';
@@ -41,7 +41,8 @@ function where() {
   return { name, args: Object.fromEntries(new URLSearchParams(query || '')) };
 }
 const footer = () => h('p', { class: 'foot' }, 'Storehouse is part of ', h('a', { href: PORTFOLIO }, 'AppADay'), '. "Bring the full tithe into the storehouse." Malachi 3:10');
-const portfolio = () => h('a', { href: PORTFOLIO, 'aria-label': 'AppADay portfolio', title: 'AppADay portfolio' }, icon('portfolio'));
+// The way back to AppADay is in the footer. Up here the logo means Home, or the first page before a household is open.
+const logoLink = () => h('a', { href: db.mode === 'none' ? '#/' : '#/home', 'aria-label': 'Storehouse home', title: 'Home' }, logo());
 
 function banner() {
   if (isSample()) return h('div', { class: 'note' }, h('span', null, 'A sample household. Nothing here is real, and changes are not kept.'), btn(status === 'locked' ? 'Open my own' : 'Start my own', view.leave, 'main small'));
@@ -51,7 +52,7 @@ function banner() {
 }
 function frame(body, tab) {
   const count = report().review.length, at = where().name, badge = h('span', { class: 'count' }, String(count), h('span', { class: 'sr' }, ' to review'));
-  return [h('header', { class: 'top' }, h('div', null, portfolio(), h('div', { class: 'name' }, h('strong', null, db.h.set.household), h('span', { class: 'state', id: 'state' }, isSample() ? 'Sample' : sync.text)), !isSample() && h('button', { type: 'button', 'aria-label': 'Lock Storehouse', title: 'Lock', onclick: () => location.reload() }, icon('lock')), h('a', { href: '#/settings', 'aria-label': 'Settings', title: 'Settings' }, icon('gear')))),
+  return [h('header', { class: 'top' }, h('div', null, logoLink(), h('div', { class: 'name' }, h('strong', null, db.h.set.household), h('span', { class: 'state', id: 'state' }, isSample() ? 'Sample' : sync.text)), !isSample() && h('button', { type: 'button', 'aria-label': 'Lock Storehouse', title: 'Lock', onclick: () => location.reload() }, icon('lock')), h('a', { href: '#/settings', 'aria-label': 'Settings', title: 'Settings' }, icon('gear')))),
     banner(), h('nav', { class: 'nav', 'aria-label': 'Main' }, TABS.map(([k, name]) => h('a', { href: '#/' + k, 'aria-current': k === tab ? (TASKS.some(t => t[0] === at) ? 'true' : 'page') : null }, icon(k), name, k === 'more' && count > 0 && badge.cloneNode(true))),
       h('b', { class: 'task' }, 'Daily'), TASKS.map(([k, name]) => h('a', { class: 'task', href: '#/' + k, 'aria-current': k === at ? 'page' : null }, name, k === 'review' && count > 0 && badge)), h('p', { class: 'task keys' }, h('kbd', null, '/'), ' to search', h('br'), h('kbd', null, 'N'), ' to add one')),
     h('div', { class: 'shell' }, h('main', { tabindex: '-1' }, body), footer())];
@@ -68,7 +69,7 @@ function render() {
   if (db.mode === 'none') {
     if (status === 'locked') out = name === 'forgot' ? forgot() : locked();
     else out = (name === 'start' ? start : name === 'join' ? join : welcome)(args);
-    root.replaceChildren(h('header', { class: 'top', style: 'padding-left:0' }, h('div', null, portfolio(), h('div', { class: 'name' }, h('strong', null, 'Storehouse')))), h('main', { style: 'min-height:calc(100dvh - 130px)' }, out), footer());
+    root.replaceChildren(h('header', { class: 'top', style: 'padding-left:0' }, h('div', null, logoLink(), h('div', { class: 'name' }, h('strong', null, 'Storehouse')))), h('main', { style: 'min-height:calc(100dvh - 130px)' }, out), footer());
   } else {
     // An invite opened on a device that already has a household leads to Sharing, not to a second copy.
     // A Home Screen icon can remember the invite it was made from, so there it leads Home.
