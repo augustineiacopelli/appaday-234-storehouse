@@ -1,4 +1,5 @@
 // A transaction as a row, and everything that can be done to one: categorize, edit, split, make a rule, remove.
+import { HELP } from './help.js';
 import { btn, dialog, editor, field, h, linkBtn, money, optionList, toast, ask } from './parts.js';
 import { db, today } from '../state.js';
 import { add } from '../data/db.js';
@@ -40,7 +41,7 @@ export async function setCat(t, cat) {
 // Starts a rule from one transaction and offers to apply it to the others that match.
 export function ruleFrom(t, cat) {
   const guess = t.desc.replace(/[#*]?\d[\d-]*/g, ' ').replace(/\s+/g, ' ').trim() || t.desc;
-  editor('Make a rule', [{ k: 'pattern', label: 'When the description', required: true, hint: `This one reads: ${t.raw || t.desc}` }, { k: 'match', label: 'How it should match', type: 'select', options: MATCH }, { k: 'cat', label: 'Use this category', type: 'select', options: catOptions(cat || t.cat), required: true }],
+  editor('Make a rule', [{ k: 'pattern', label: 'When the description', required: true, help: HELP.rule.pattern, hint: `This one reads: ${t.raw || t.desc}` }, { k: 'match', label: 'How it should match', type: 'select', help: HELP.rule.match, options: MATCH }, { k: 'cat', label: 'Use this category', type: 'select', options: catOptions(cat || t.cat), required: true }],
     { pattern: guess.toLowerCase(), match: 'contains', cat: cat || t.cat }, async v => {
       if (!matches(v.match, v.pattern, t.raw || t.desc)) return 'That does not match this transaction.';
       const same = db.h.rules.find(r => r.pattern.toLowerCase() === v.pattern.toLowerCase() && r.match === v.match), top = Math.min(10, ...db.h.rules.map(r => r.priority || 0));
@@ -61,7 +62,7 @@ export function txnRow(t, { showDate = true, showAcct = true, pick } = {}) {
 
 export function editTxn(t) {
   const fields = [{ k: 'dir', label: 'Money', type: 'select', options: { out: 'Out', in: 'In' } }, { k: 'amt', label: 'Amount', type: 'money', required: true }, { k: 'date', label: 'Date', type: 'date', required: true }, { k: 'desc', label: 'Description', required: true },
-    { k: 'acct', label: 'Account', type: 'select', options: acctOptions(t && t.acct), required: true }, !(t && isSplit(t)) && { k: 'cat', label: 'Category', type: 'select', options: catOptions(t && t.cat) }, { k: 'note', label: 'Note' }, t && { k: 'ok', label: 'I have looked at this one', type: 'check', hint: 'Takes it off the review list unless something is wrong with it.' }].filter(Boolean);
+    { k: 'acct', label: 'Account', type: 'select', options: acctOptions(t && t.acct), required: true }, !(t && isSplit(t)) && { k: 'cat', label: 'Category', type: 'select', help: HELP.txn.cat, options: catOptions(t && t.cat) }, { k: 'note', label: 'Note' }, t && { k: 'ok', label: 'I have looked at this one', type: 'check', help: HELP.txn.ok, hint: 'Takes it off the review list unless something is wrong with it.' }].filter(Boolean);
   if (!db.h.accts.length) { toast('Add an account first.'); return; }
   const start = t ? { ...t, dir: t.amt < 0 ? 'out' : 'in', amt: Math.abs(t.amt) } : { dir: 'out', date: today(), acct: (db.h.accts.find(a => a.live) || db.h.accts[0]).id };
   editor(t ? 'Edit transaction' : 'Add a transaction', fields, start, async v => {
@@ -94,6 +95,6 @@ export function splitTxn(t) {
       const kept = parts.filter(p => p.amt);
       await db.save([{ id: t.id, set: kept.length > 1 ? { parts: kept.map(p => ({ cat: p.cat, amt: p.amt * sign, note: p.note || '' })) } : { parts: null, cat: kept.length ? kept[0].cat : t.cat } }], 'Split saved');
       close(); toast(sum() === total ? 'Split saved' : 'Saved as unfinished. It counts as uncategorized until it adds up.', 'Undo', () => db.undo());
-    } }, h('p', null, h('b', null, t.desc), `, ${fullDate(t.date)}, ${usd(total)}`), list, btn('Add a part', () => { parts.push({ cat: '', amt: Math.max(0, total - sum()), note: '' }); draw(); }), left, h('div', { class: 'btns' }, save, isSplit(t) && btn('Undo the split', async () => { await db.save([{ id: t.id, set: { parts: null } }], 'Split removed'); close(); })));
+    } }, h('p', null, h('b', null, t.desc), `, ${fullDate(t.date)}, ${usd(total)}`), h('p', { class: 'soft' }, 'For one purchase that covers more than one category, like groceries and clothes on the same receipt. Give each part its share.'), list, btn('Add a part', () => { parts.push({ cat: '', amt: Math.max(0, total - sum()), note: '' }); draw(); }), left, h('div', { class: 'btns' }, save, isSplit(t) && btn('Undo the split', async () => { await db.save([{ id: t.id, set: { parts: null } }], 'Split removed'); close(); })));
   });
 }

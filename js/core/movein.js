@@ -78,6 +78,20 @@ export function findAcct(map, name) {
   return (map.accounts || []).find(a => a.from.some(f => nameKey(f) === k)) || null;
 }
 
+// An account already here that may be the same one under a slightly different name, or null. It is only ever a
+// suggestion: two cards from one bank look alike too.
+const PLAIN = /^(a|and|of|the|my|our|account|acct|bank|card|cc|credit|cash|checking|savings?|loan|fund|joint|cu|fcu|n|s)$/;
+export function likeAcct(a, accts) {
+  const words = n => nameKey(n).split(' ').filter(w => w && !PLAIN.test(w)), mine = words(a.name);
+  let best = null, most = 0;
+  accts.forEach(o => {
+    if (o.kind !== a.kind && a.kind !== 'other' || lower(o.name) === lower(a.name)) return;
+    const his = words(o.name), n = mine.length && his.length ? mine.filter(w => his.includes(w)).length : o.kind === a.kind ? 0.5 : 0;
+    if (n > most) { most = n; best = o; }
+  });
+  return best;
+}
+
 // ---------- reading ----------
 const cell = (r, i) => (i == null ? '' : r[i] == null ? '' : r[i]);
 const yes = v => !(v === false || /^(false|no|off|0)$/i.test(text(v)));
@@ -216,11 +230,12 @@ export function buildMove(h, data, map, { newId, today, stored = h.txns }) {
   }));
 
   // Accounts.
-  const accts = named(h.accts), acctId = name => {
+  const accts = named(h.accts), taken = new Set((map.accounts || []).filter(a => !a.drop).map(a => lower(a.name))), free = h.accts.filter(a => !a.closed && !taken.has(lower(a.name)));
+  const acctId = name => {
     const a = findAcct(map, name);
     if (!a || a.drop) return '';
     const k = lower(a.name);
-    if (!accts.has(k)) { const { from, drop, extra, person: who, ...rest } = a; accts.set(k, add('acct', { group: '', ...rest, person: person(who), order: accts.size })); }
+    if (!accts.has(k)) { const near = likeAcct(a, free); if (near) say(`${a.name} is added as a new account. It looks like ${near.name}, which is already here. If they are the same, go back and join them.`); const { from, drop, extra, person: who, ...rest } = a; accts.set(k, add('acct', { group: '', ...rest, person: person(who), order: accts.size })); }
     return accts.get(k).id;
   };
   (map.accounts || []).forEach(a => { if (!a.drop) acctId(a.from[0]); });

@@ -196,6 +196,13 @@ summary::-webkit-details-marker { display: none; }
 /* ---------- forms ---------- */
 .lab { display: block; }
 .lab > span:first-child, legend { display: block; font-weight: 600; font-size: 15px; margin-bottom: 4px; padding: 0; }
+.ask .lab > span { margin-bottom: 0; }
+.askrow { display: flex; align-items: center; }
+.q { width: 44px; height: 44px; margin: -9px 0 -9.25px; flex: none; display: grid; place-items: center; border: 0; padding: 0; background: none; border-radius: 8px; position: relative; }
+.q i { width: 22px; height: 22px; border-radius: 50%; border: 1.5px solid var(--edge); color: var(--link); display: grid; place-items: center; font-size: 14px; font-weight: 700; font-style: normal; line-height: 1; }
+.q:hover i { background: var(--pick); }
+.q[aria-expanded=true] i { background: var(--deep); border-color: var(--deep); color: var(--on-deep); }
+.help { background: var(--pick); color: var(--ink); border-radius: 8px; padding: 10px 12px; margin: 6px 0 8px; font-size: 15px; font-weight: 400; max-width: 65ch; }
 .f .hint { display: block; font-size: 14px; color: var(--soft); margin-top: 4px; }
 fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 input:not([type=checkbox]):not([type=radio]), select, textarea { width: 100%; min-height: 44px; border: 1px solid var(--edge); border-radius: 8px; background: var(--field); padding: 8px 12px; }
@@ -243,7 +250,7 @@ dialog .dhead h2 { flex: 1; }
 .tip { position: absolute; top: 0; pointer-events: none; background: var(--ink); color: var(--card); border-radius: 6px; padding: 4px 8px; font-size: 13px; white-space: nowrap; transform: translateX(-50%); }
 
 @media print {
-  .top, .nav, .note, .foot, .no-print, .toast, .crumbs { display: none !important; }
+  .top, .nav, .note, .foot, .q, .no-print, .toast, .crumbs { display: none !important; }
   :root { --side: 0px !important; --page: #fff !important; --card: #fff !important; --ink: #000 !important; --soft: #333 !important; --line: #bbb !important; }
   .shell, main { padding: 0; max-width: none; display: block; }
   .panel { padding: 0 0 14px; break-inside: avoid; }

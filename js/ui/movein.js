@@ -1,10 +1,11 @@
 // Move in from a spreadsheet, and compare with it while both are in use. The files are read on this device only.
+import { HELP } from './help.js';
 import { ask, btn, crumbs, download, field, go, h, head, linkBtn, optionList, panel, pickFile, row, rows, toast } from './parts.js';
 import { bal, db, isSample, today, view } from '../state.js';
 import { newId } from '../data/db.js';
 import { KINDS, kindDefaults } from '../data/starter.js';
 import { openWorkbook } from '../core/xlsx.js';
-import { JOBS, buildMove, cleanName, compareSheet, findAcct, guessFor, guessTab, headerRow, jobReady, nameKey, readTab } from '../core/movein.js';
+import { JOBS, buildMove, cleanName, compareSheet, findAcct, guessFor, guessTab, headerRow, jobReady, likeAcct, nameKey, readTab } from '../core/movein.js';
 import { usd } from '../core/money.js';
 import { fullDate, shortDate } from '../core/dates.js';
 import { catName } from '../core/household.js';
@@ -79,7 +80,7 @@ function tabs(s) {
     return h('li', null, h('div', { class: 'row' }, h('span', { class: 'l' }, tab, h('span', { class: 'soft' }, !spec ? '' : specs.length > 1 ? `Used ${specs.length} ways by your map` : ready ? 'Columns matched' : 'Needs its columns matched')), pick),
       spec && specs.length === 1 && h('details', { open: !ready || s.open === tab, ontoggle: async e => { if (e.target.open && !rowsNow) { s.open = tab; await firstRows(s, tab); view.redraw(); } } }, h('summary', null, 'Columns'), rowsNow ? matcher(s, spec, rowsNow) : h('p', { class: 'soft' }, 'Reading the tab.')));
   };
-  box.append(crumb(), head('Which tabs to bring', btn('Back', () => step('files'), 'small')), panel('2. What each tab holds', 'Only the tabs you choose are read. Leave out reports and anything private, such as a statement with Social Security numbers.', rows(all.map(card))),
+  box.append(crumb(), head('Which tabs to bring', btn('Back', () => step('files'), 'small')), panel(['2. What each tab holds', HELP.move.tabs], 'Only the tabs you choose are read. Leave out reports and anything private, such as a statement with Social Security numbers.', rows(all.map(card))),
     h('div', { class: 'btns', style: 'padding:0 16px 24px' }, btn('Next', async () => {
       const bad = s.map.tabs.filter(t => all.includes(t.tab)).find(t => !jobReady(t));
       if (bad) { s.open = bad.tab; toast(`${bad.tab} still needs its columns matched.`); view.redraw(); return; }
@@ -91,7 +92,7 @@ function tabs(s) {
 function matcher(s, spec, data) {
   const c = spec.columns, header = data[spec.header] || [], sample = data.slice(spec.header + 1).filter(r => r.some(x => x !== '')).slice(0, 3), date = i => /date|_date/i.test(String(header[i]));
   const show = (v, i) => (typeof v === 'number' && date(i) && v > 20000 && v < 80000 ? new Date((v - 25569) * 864e5).toISOString().slice(0, 10) : String(v == null ? '' : v).slice(0, 40)), wide = Math.min(26, Math.max(header.length, ...sample.map(r => r.length)));
-  return h('div', { class: 'stack' }, field({ k: 'hdr', label: 'The headings are on row', type: 'number', min: 1, max: 60 }, spec.header + 1, el => { const n = Math.round(Number(el.value)); if (n >= 1 && n <= data.length) { spec.header = n - 1; spec.columns = guessFor(spec.job, (data[n - 1] || []).map(String)); clearTimeout(matcher.t); matcher.t = setTimeout(view.redraw, 700); } }).wrap,
+  return h('div', { class: 'stack' }, field({ k: 'hdr', label: 'The headings are on row', type: 'number', help: HELP.move.header, min: 1, max: 60 }, spec.header + 1, el => { const n = Math.round(Number(el.value)); if (n >= 1 && n <= data.length) { spec.header = n - 1; spec.columns = guessFor(spec.job, (data[n - 1] || []).map(String)); clearTimeout(matcher.t); matcher.t = setTimeout(view.redraw, 700); } }).wrap,
     spec.job === 'cats' && field({ k: 'as', label: 'These are', type: 'select', options: { expense: 'Spending', income: 'Income' } }, spec.as || 'expense', el => { spec.as = el.value; }).wrap,
     spec.job === 'txn' && c.acct == null && field({ k: 'one', label: 'Which account are these from?', hint: 'This tab has no account column. Type the account\'s name.' }, spec.account || '', el => { spec.account = el.value.trim(); }).wrap,
     spec.job === 'plan' && spec.startRow == null && h('p', { class: 'error' }, 'Storehouse looks for a row of start dates and a row of incomes above these headings, and did not find them. Leave this tab out and type the plan under Budget instead.'),
@@ -117,22 +118,33 @@ const guessKind = (name, from) => { const g = GUESS.find(([re]) => re.test(name)
 
 function names(s) {
   const target = new Map(); s.map.accounts.forEach(a => { if (!a.drop) target.set(a.name, a); });
+  const H = db.h, open = H.accts.filter(o => !o.closed), same = (p, q) => p.trim().toLowerCase() === q.trim().toLowerCase(), free = open.filter(o => !target.has(o.name));
+  // Rows go into an account that is already here. Its own type and settings stay as they are.
+  const join = (a, to) => {
+    const twin = s.map.accounts.find(o => o !== a && !o.drop && same(o.name, to.name));
+    if (twin) { twin.from.push(...a.from); s.map.accounts = s.map.accounts.filter(o => o !== a); }
+    else { delete a.drop; a.name = to.name; a.kind = to.kind; }
+  };
   const line = x => {
     const a = findAcct(s.map, x.raw) || (() => { const n = { from: [x.name === 'No account name' ? '' : x.name], name: x.name, kind: 'other', ...kindDefaults('other'), drop: true }; s.map.accounts.push(n); return n; })();
     const others = [...target.values()].filter(o => o !== a);
-    const value = a.drop ? '' : 'kind|' + a.kind;
+    const here = H.accts.find(o => same(o.name, a.name)), like = !a.drop && !here && likeAcct(a, free), value = a.drop ? '' : here ? 'here|' + here.id : 'kind|' + a.kind;
     const pick = h('select', { 'aria-label': `What ${x.name} is`, onchange: e => {
       const [how, v] = e.target.value.split('|');
       if (!how) a.drop = true;
-      else if (how === 'kind') { delete a.drop; Object.assign(a, { kind: v }, kindDefaults(v)); }
+      else if (how === 'here') join(a, H.acct[v]);
+      else if (how === 'kind') {
+        delete a.drop; if (here) a.name = x.name; Object.assign(a, { kind: v }, kindDefaults(v));
+        if (H.accts.some(o => same(o.name, a.name))) toast('An account here already has that name. Rename it under Accounts to keep the two apart.');
+      }
       else { const to = s.map.accounts.find(o => o.name === v && o !== a); to.from.push(...a.from); s.map.accounts = s.map.accounts.filter(o => o !== a); }
       view.redraw();
-    } }, optionList([['', 'Leave it out'], { group: 'A separate account', items: Object.entries(KINDS).map(([k, n]) => ['kind|' + k, n]) }, ...(others.length && a.from.length === 1 ? [{ group: 'The same account as', items: others.map(o => ['same|' + o.name, o.name]) }] : [])], value));
-    return h('li', { class: 'row' }, h('span', { class: 'l' }, x.name, h('span', { class: 'soft' }, [x.n ? plural(x.n, 'transaction') : 'balance only', !a.drop && a.name !== x.name && `becomes ${a.name}`].filter(Boolean).join(', '))), pick);
+    } }, optionList([['', 'Leave it out'], ...(open.length ? [{ group: 'Already in Storehouse', items: open.map(o => ['here|' + o.id, o.name]) }] : []), { group: open.length ? 'Add it as a new account' : 'A separate account', items: Object.entries(KINDS).map(([k, n]) => ['kind|' + k, n]) }, ...(others.length && a.from.length === 1 ? [{ group: 'The same account as', items: others.filter(o => !H.accts.some(y => same(y.name, o.name))).map(o => ['same|' + o.name, o.name]) }] : [])], value));
+    return h('li', { class: 'row' }, h('span', { class: 'l' }, x.name, h('span', { class: 'soft' }, [x.n ? plural(x.n, 'transaction') : 'balance only', here ? `goes into ${here.name}, already here` : !a.drop && a.name !== x.name && `becomes ${a.name}`].filter(Boolean).join(', ')), like && h('span', { class: 'warn' }, `Looks like ${like.name}, already here. `, linkBtn('It is the same one', () => { join(a, like); view.redraw(); }, { 'aria-label': `${x.name} is the same account as ${like.name}` }))), pick);
   };
   const used = s.names.filter(x => x.n), typed = s.names.filter(x => !x.n);
   return h('div', null, crumb(), head('Match the accounts', btn('Back', () => step('tabs'), 'small')),
-    panel('3. What each account is', 'A spreadsheet often calls one account two names, one on the balance list and one on transactions. Pick "the same account as" to join them. Account numbers, vehicle numbers, rates and dates are already trimmed from the names.', used.length > 0 && h('h3', { class: 'gap' }, 'On transactions'), rows(used.map(line)), typed.length > 0 && h('h3', { class: 'gap' }, 'On the balance list'), rows(typed.map(line))),
+    panel(['3. What each account is', HELP.move.accounts], 'A spreadsheet often calls one account two names, one on the balance list and one on transactions. Pick "the same account as" to join them. Account numbers, vehicle numbers, rates and dates are already trimmed from the names.', used.length > 0 && h('h3', { class: 'gap' }, 'On transactions'), rows(used.map(line)), typed.length > 0 && h('h3', { class: 'gap' }, 'On the balance list'), rows(typed.map(line))),
     s.employers.length > 0 && panel('Who gets each paycheck?', 'Type a first name, or leave it empty.', s.employers.map((e, i) => field({ k: 'emp' + i, label: e }, (s.map.paidTo || {})[e] || '', el => { s.map.paidTo = { ...s.map.paidTo, [e]: el.value.trim() }; }).wrap)),
     h('div', { class: 'btns', style: 'padding:0 16px 24px' }, btn('Next', () => { s.plan = buildMove(db.h, s.data, s.map, { newId, today: today(), stored: stored() }); step('look'); }, 'main')));
 }

@@ -30,7 +30,17 @@ export const money = (c, whole) => h('span', { class: c > 0 ? 'in' : null }, (c 
 export const btn = (label, onclick, kind = '', props) => h('button', { type: 'button', class: ('btn ' + kind).trim(), onclick, ...props }, label);
 export const linkBtn = (label, onclick, props) => h('button', { type: 'button', class: 'link', onclick, ...props }, label);
 export const go = (label, href, kind = '') => h('a', { class: ('btn ' + kind).trim(), href }, label);
-export const panel = (title, note, ...kids) => h('section', { class: 'panel' }, title && h('h2', null, title), note && h('p', { class: 'soft prose' }, note), kids);
+// A "?" beside something, which opens a short explanation under it. It is a button, so a tap, a click and the keyboard
+// all work, and the words stay open while the person reads and types.
+let made = 0;
+export function asked(el, name, text) {
+  const id = 'help-' + (++made), note = h('p', { class: 'help', id, hidden: true }, text);
+  const q = h('button', { type: 'button', class: 'q', title: 'What is this?', 'aria-expanded': 'false', 'aria-controls': id, onclick: () => { note.hidden = !note.hidden; q.setAttribute('aria-expanded', String(!note.hidden)); } }, h('i', { 'aria-hidden': 'true' }, '?'), h('span', { class: 'sr' }, 'About ' + name));
+  return h('div', { class: 'ask' }, h('div', { class: 'askrow' }, el, q), note);
+}
+export const askedTitle = (title, text) => asked(h('h2', null, title), title, text);
+// title: words, or [words, explanation]
+export const panel = (title, note, ...kids) => h('section', { class: 'panel' }, title && (Array.isArray(title) ? askedTitle(...title) : h('h2', null, title)), note && h('p', { class: 'soft prose' }, note), kids);
 export const row = (left, right, sub, cls = '') => h('li', { class: ('row ' + cls).trim() }, h('span', { class: 'l' }, left, sub && h('span', { class: 'soft' }, sub)), right != null && h('span', { class: 'r' }, right));
 export const openRow = (left, right, sub, onclick, props) => h('li', null, h('button', { type: 'button', class: 'row', onclick, ...props }, h('span', { class: 'l' }, left, sub && h('span', { class: 'soft' }, sub)), right != null && h('span', { class: 'r' }, right)));
 export const rows = (...kids) => h('ul', { class: 'rows' }, kids);
@@ -44,10 +54,10 @@ export function meter(spent, budget) {
 }
 
 // ---------- fields ----------
-// spec: { k, label, type, options, hint, required, min, show(values), props }
+// spec: { k, label, type, options, hint, help, required, min, show(values), props }
 // type: text, money (cents), percent, number, date, select, check, area, email, password
 export function field(spec, value, onchange) {
-  const { k, label, type = 'text', options, hint } = spec, common = { name: k, 'aria-describedby': hint ? 'h-' + k : null, ...spec.props };
+  const { k, label, type = 'text', options, hint, help } = spec, common = { name: k, 'aria-describedby': hint ? 'h-' + k : null, ...spec.props };
   let el;
   if (type === 'select') el = h('select', common, optionList(options, value));
   else if (type === 'area') el = h('textarea', { ...common, value: value || '' });
@@ -56,7 +66,9 @@ export function field(spec, value, onchange) {
     value: type === 'money' ? plain(value) : value == null ? '' : String(value) });
   if (onchange) el.addEventListener(type === 'select' || type === 'check' || type === 'date' ? 'change' : 'input', () => onchange(el));
   const tip = hint && h('span', { class: 'hint', id: 'h-' + k }, hint);
-  const wrap = type === 'check' ? h('div', { class: 'f' }, h('label', { class: 'tick' }, el, h('span', null, label)), tip) : h('div', { class: 'f' }, h('label', { class: 'lab' }, h('span', null, label), el), tip);
+  const ticked = type === 'check' && h('label', { class: 'tick' }, el, h('span', null, label));
+  if (help && !ticked) el.id = 'field-' + (++made);
+  const wrap = ticked ? h('div', { class: 'f' }, help ? asked(ticked, label, help) : ticked, tip) : help ? h('div', { class: 'f' }, asked(h('label', { class: 'lab', htmlFor: el.id }, h('span', null, label)), label, help), el, tip) : h('div', { class: 'f' }, h('label', { class: 'lab' }, h('span', null, label), el), tip);
   return { wrap, el, spec, read() {
     const v = el.value.trim();
     if (type === 'check') return { value: el.checked };

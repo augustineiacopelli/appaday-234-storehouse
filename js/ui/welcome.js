@@ -1,4 +1,5 @@
 // The first visit, the lock screen, and the setup steps that a new household works through.
+import { HELP } from './help.js';
 import { btn, copy, field, go, h, head, isApple, onHomeScreen, crumbs, linkBtn, panel, pickFile, toast } from './parts.js';
 import { db, isSample, sync, today, view } from '../state.js';
 import { newId } from '../data/db.js';
@@ -51,7 +52,7 @@ export function welcome() {
 }
 const PASS_NOTE = 'It locks this household on this device. Nobody can recover it, including us. If you forget it, you need a backup file or a shared copy to get back in.';
 function passFields(form) {
-  const a = field({ k: 'pass', label: 'Choose a passphrase', type: 'password', hint: `At least ${MIN_PASS} characters. A short sentence works well.`, props: { autocomplete: 'new-password' } }), b = field({ k: 'again', label: 'Type it again', type: 'password', props: { autocomplete: 'new-password' } });
+  const a = field({ k: 'pass', label: 'Choose a passphrase', type: 'password', help: HELP.start.pass, hint: `At least ${MIN_PASS} characters. A short sentence works well.`, props: { autocomplete: 'new-password' } }), b = field({ k: 'again', label: 'Type it again', type: 'password', props: { autocomplete: 'new-password' } });
   // A user name beside it is what lets a phone save the passphrase and fill it with a face or fingerprint.
   form.append(h('input', { type: 'text', autocomplete: 'username', name: 'username', value: 'storehouse', class: 'sr', tabindex: -1, 'aria-hidden': 'true', readonly: true }), a.wrap, b.wrap, h('p', { class: 'soft' }, PASS_NOTE));
   return () => { const p = a.el.value; if (p.length < MIN_PASS) return { error: `Use at least ${MIN_PASS} characters.`, el: a.el }; if (p !== b.el.value) return { error: 'The two do not match.', el: b.el }; return { pass: p }; };
@@ -63,7 +64,7 @@ function lone(title, text, build, label, onsubmit) {
 }
 export function start() {
   const c = view.restoring; let get, name, me;
-  return lone(c ? 'Restore your household' : 'Start your household', c ? `This backup has ${c.records.filter(r => r.t === 'txn' && !r.del).length.toLocaleString('en-US')} transactions. Choose a passphrase for this device.` : 'You can change all of this later.', f => { if (!c) { name = field({ k: 'household', label: 'Household name', props: { placeholder: 'The Harper household' } }, ''); me = field({ k: 'me', label: 'Your first name' }, ''); f.append(name.wrap, me.wrap); } get = passFields(f); }, c ? 'Restore' : 'Create it', async () => {
+  return lone(c ? 'Restore your household' : 'Start your household', c ? `This backup has ${c.records.filter(r => r.t === 'txn' && !r.del).length.toLocaleString('en-US')} transactions. Choose a passphrase for this device.` : 'You can change all of this later.', f => { if (!c) { name = field({ k: 'household', label: 'Household name', help: HELP.start.household, props: { placeholder: 'The Harper household' } }, ''); me = field({ k: 'me', label: 'Your first name', help: HELP.start.me }, ''); f.append(name.wrap, me.wrap); } get = passFields(f); }, c ? 'Restore' : 'Create it', async () => {
     const p = get(); if (p.error) { p.el.focus(); return p.error; }
     const at = new Date().toISOString(), zone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Chicago';
     const list = c ? c.records : [{ id: 'set', t: 'set', schema: SCHEMA, household: name.el.value.trim() || 'My household', timezone: zone, fullMonth: true }, ...starter(), ...(me.el.value.trim() ? [{ id: newId(), t: 'person', name: me.el.value.trim(), email: '', del: false }] : [])].map(r => ({ ...r, at }));
@@ -72,7 +73,7 @@ export function start() {
 }
 export function join(args) {
   let conf = args.join ? readInvite(args.join) : null, get, box;
-  const page = lone('Join your household', conf ? `This link opens the household kept in ${conf.projectId}. Choose a passphrase for this device, then sign in with the Google account that was approved.` : 'Paste the invite link you were sent. It comes from Settings, Sharing on the first person\'s device.', f => { if (!conf) { box = field({ k: 'link', label: 'Invite link' }, ''); f.append(box.wrap); } get = passFields(f); }, 'Sign in with Google', async () => {
+  const page = lone('Join your household', conf ? `This link opens the household kept in ${conf.projectId}. Choose a passphrase for this device, then sign in with the Google account that was approved.` : 'Paste the invite link you were sent. It comes from Settings, Sharing on the first person\'s device.', f => { if (!conf) { box = field({ k: 'link', label: 'Invite link', help: HELP.start.invite }, ''); f.append(box.wrap); } get = passFields(f); }, 'Sign in with Google', async () => {
     if (!conf) { conf = readInvite(box.el.value); if (!conf) return 'That does not look like a Storehouse invite link.'; }
     const p = get(); if (p.error) { p.el.focus(); return p.error; }
     const who = await signIn(conf), k = await canRead(probe({ config: conf, email: who.email, id: who.id }));

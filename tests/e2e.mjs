@@ -114,6 +114,15 @@ await t('a spreadsheet moves in without a map', async () => {
   const s = await state(m); eq([s.txns, s.net], [3, 292000 + 50000 - 10000]); ok(!s.accts.some(a => /\d/.test(a)));
   ok(!await m.evaluate(async () => { const { db } = await import('./js/state.js'); return JSON.stringify(db.all).includes('078-05'); }));
 });
+await t('an account typed by hand is spotted, joined, and not doubled', async () => {
+  const q = await open({ width: 375 }); await tap(q, /Start my own/); await q.getByLabel('Choose a passphrase').fill(PASS); await q.getByLabel('Type it again').fill(PASS); await tap(q, 'Create it'); await q.waitForSelector('.nav');
+  await q.evaluate(async () => { const { db } = await import('./js/state.js'), { add } = await import('./js/data/db.js'); await db.save([add('acct', { name: 'Rainy Savings (Plains)', kind: 'savings' }), add('acct', { name: 'big card', kind: 'card', owed: true, live: true })], 'x'); });
+  await go(q, 'movein'); const b = await book(); await upload(q, () => tap(q, 'Choose a file'), 'budget.xlsx', b); await q.waitForSelector('text=budget.xlsx'); await tap(q, 'Next'); await q.waitForSelector('text=What each tab holds'); await tap(q, 'Next'); await q.waitForSelector('text=What each account is');
+  await q.waitForSelector('text=Looks like Rainy Savings (Plains), already here'); eq(await q.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0);
+  await tap(q, 'Next'); await q.waitForSelector('text=What will be added'); ok((await main(q)).includes('It looks like Rainy Savings (Plains)')); await tap(q, 'Back'); await q.getByRole('button', { name: /^Rainy Day is the same account/ }).click(); await q.waitForSelector('text=goes into Rainy Savings (Plains), already here');
+  await q.getByLabel('What Big Card CC is').selectOption({ label: 'big card' }).catch(() => {}); await q.waitForTimeout(80); await tap(q, 'Next'); await q.waitForSelector('text=What will be added'); ok(!(await main(q)).includes('It looks like')); await tap(q, 'Move it in'); await q.waitForTimeout(400);
+  const names = (await state(q)).accts.slice().sort(); eq(names.filter(x => /rainy|big card/i.test(x)), ['Rainy Savings (Plains)', 'big card']); eq(await q.evaluate(async () => { const { db } = await import('./js/state.js'); const a = db.h.accts.find(x => /^Rainy/.test(x.name)); return db.h.bals.filter(x => x.acct === a.id).map(x => x.cents); }), [50000]); await q.context().close();
+});
 await t('a fresh copy is compared and caught up', async () => {
   await go(m, 'compare'); const b = await book([[day('2026-12-21'), '', 'LATE ONE', 7, '', '', 'Groceries', 'Plains Bank', '']]); await upload(m, () => tap(m, 'Choose a file'), 'later.xlsx', b); await m.waitForSelector('text=Only in the spreadsheet (1)');
   await tap(m, 'Catch up from the spreadsheet'); await m.locator('dialog').getByRole('button', { name: 'Add 1' }).click(); await m.waitForTimeout(300); eq((await state(m)).txns, 4); ok(!(await main(m)).includes('Only in the spreadsheet'));
@@ -161,6 +170,18 @@ const sweep = async (width, scheme) => {
   await q.context().close();
 };
 await t('every screen fits, has a heading and full-size targets, at two widths in light and dark', () => Promise.all([sweep(375, 'light'), sweep(375, 'dark'), sweep(1280, 'light'), sweep(1280, 'dark')]));
+await t('every "?" opens its words by tap or keyboard, stays inside the page, and closes again', async () => {
+  const all = async (q, where) => { const n = await q.locator(where + ' .q').count(); for (let i = 0; i < n; i++) { const b = q.locator(where + ' .q').nth(i); if (!await b.isVisible()) continue; await b.focus(); await q.keyboard.press(i % 2 ? 'Enter' : 'Space'); eq(await b.getAttribute('aria-expanded'), 'true'); ok((await q.locator('#' + await b.getAttribute('aria-controls')).innerText()).length > 30, where + i + ' ' + await b.innerText()); const z = await b.boundingBox(); ok(z.width >= 44 && z.height >= 44); } eq(await q.evaluate(w => { const e = document.querySelector(w); return [Math.max(0, document.documentElement.scrollWidth - innerWidth), Math.max(0, e.scrollWidth - e.clientWidth)]; }, where), [0, 0], where); return n; };
+  await Promise.all([375, 1280].map(async width => {
+    const q = await open({ width, url: '?sample=1' }); let n = 0;
+    for (const r of ['accounts', 'balances', 'budget', 'plan', 'bills', 'debt', 'rules', 'reports', 'settings']) { await go(q, r); const k = await all(q, 'main'); ok(k > 0, r); n += k; }
+    for (const [r, name] of [['accounts', 'Add an account'], ['bills', 'Add'], ['goals', 'Add a goal'], ['rules', 'Add a rule'], ['flags', 'Add'], ['categories', 'Add a category'], ['people', 'Add a person'], ['payroll', 'Add a paycheck'], ['notes', 'Add a note'], ['activity', 'Add']]) { await go(q, r); await q.locator('main').getByRole('button', { name, exact: true }).first().click(); await q.waitForSelector('dialog'); const k = await all(q, 'dialog'); ok(k > 0, r); n += k; await q.keyboard.press('Escape'); await q.waitForSelector('dialog', { state: 'detached' }); }
+    ok(n > 45, String(n)); await q.context().close();
+  }));
+  const q = await open({ width: 375, url: '?sample=1#/accounts' }); await q.waitForSelector('.nav'); await q.getByRole('button', { name: 'Add an account' }).click(); const tick = q.getByLabel('Count it toward net worth'), b = q.getByRole('button', { name: 'About Count it toward net worth' });
+  await q.getByLabel('Name', { exact: true }).fill('Half typed'); await b.click(); ok(await tick.isChecked()); ok((await q.locator('dialog').innerText()).includes('everything you own minus everything you owe')); await b.click(); ok(!(await q.locator('dialog').innerText()).includes('everything you own minus everything you owe')); eq(await q.getByLabel('Name', { exact: true }).inputValue(), 'Half typed');
+  await q.getByLabel('Type', { exact: true }).selectOption('loan'); ok(await q.getByRole('button', { name: 'About Interest rate' }).isVisible()); await q.context().close();
+});
 await t('the tour runs to the end with no account, and leaves nothing behind', async () => {
   const q = await open(); await tap(q, /Take the tour/); await q.waitForSelector('.tour');
   for (let i = 1; i < 15; i++) { ok((await q.locator('.tour').innerText()).includes(`${i} of 15`)); await q.locator('.tour').getByRole('button', { name: 'Next' }).click(); await q.waitForTimeout(80); }
@@ -282,7 +303,7 @@ await t('two people changing one purchase both keep their work, even after being
 });
 await t('the email script connects, starts in trial, and its backup can be restored', async () => {
   await go(a, 'email'); await a.getByLabel('The web app link').fill('https://script.google.com/macros/s/abc/exec'); await a.getByLabel(/^The passphrase/).fill('wrong'); await tap(a, 'Connect'); await a.waitForSelector('.toast'); ok(!google.P.LATEST_AT);
-  await a.waitForTimeout(100); await a.getByLabel('The web app link').fill('https://script.google.com/macros/s/abc/exec'); await a.getByLabel(/^The passphrase/).fill(google.P.PASSPHRASE); await tap(a, 'Connect'); await said(a, 'Backups in your Drive'); eq(google.names().length, 2);
+  await a.waitForTimeout(100); await a.getByLabel('The web app link').fill('https://script.google.com/macros/s/abc/exec'); await a.getByLabel(/^The passphrase/).fill(google.P.PASSPHRASE); await tap(a, 'Connect'); await said(a, 'Backups in your Drive'); for (let i = 0; i < 40 && google.names().length < 2; i++) await a.waitForTimeout(50); eq(google.names().length, 2);
   await a.waitForTimeout(100); await tap(a, 'Send me a test now'); await a.waitForFunction(() => /Sent to owner@example.com/.test(document.body.innerText)); eq(google.mails.map(m => m.to), ['owner@example.com']); ok(![...google.files.values()].some(f => f.text.includes(google.P.PASSPHRASE)));
   await tap(a, 'Restore one of these'); await a.waitForSelector('dialog li'); await a.locator('dialog li button').first().click(); await a.locator('dialog').getByRole('button', { name: 'Restore' }).click(); await a.waitForTimeout(400); eq((await state(a)).txns, 1);
 });

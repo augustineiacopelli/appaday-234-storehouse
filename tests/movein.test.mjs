@@ -1,7 +1,7 @@
 // Moving in from a spreadsheet and comparing with it. Every name and figure here is invented.
 import { t, done, eq, ok } from './lib.mjs';
 import { openWorkbook, writeWorkbook } from '../js/core/xlsx.js';
-import { buildMove, cleanName, compareSheet, findAcct, foldSplits, guessTab, headerRow, nameKey, pairUp, readTab, reportDate } from '../js/core/movein.js';
+import { buildMove, cleanName, compareSheet, findAcct, foldSplits, guessTab, headerRow, likeAcct, nameKey, pairUp, readTab, reportDate } from '../js/core/movein.js';
 import { household } from '../js/core/household.js';
 import { balances } from '../js/core/balances.js';
 import { starter } from '../js/data/starter.js';
@@ -55,6 +55,13 @@ await t('accounts, categories, plans, people and history arrive', () => {
   eq(H.txns.find(x => x.desc === 'CARD PAYMENT').cat, 'c-transfer'); eq(H.plans.length, 2); const g = H.cats.find(c => c.name === 'Groceries'); eq(H.plans[1].lines[g.id], 0.12); eq(H.groups.find(x => x.id === g.group).name, 'Food');
   ok(!H.cats.some(c => c.name === 'Property tax')); eq(H.cats.find(c => c.name === 'Paycheck').kind, 'income'); eq(H.people.map(p => p.name), ['Jo']); eq(H.hists[0].days['30'], [310000, 210000]);
   ok(!JSON.stringify(moved).includes('4821') && !JSON.stringify(moved).includes('"extra"') && !JSON.stringify(moved).includes('"from"'));
+});
+await t('an account that may already be here is pointed out, never joined by itself', () => {
+  const at = (name, kind) => ({ id: name, t: 'acct', name, kind }), near = (name, kind, ...list) => (likeAcct({ name, kind }, list) || {}).name;
+  eq(near('Family Checking', 'checking', at('Family Account (Plains Bank)', 'checking'), at('Blue Card', 'card')), 'Family Account (Plains Bank)'); eq(near('Rainy Day', 'savings', at('Kid Fund', 'savings')), undefined);
+  eq(near('Big Card', 'card', at('Big Savings', 'savings')), undefined); eq(near('Checking', 'checking', at('Our checking account', 'checking')), 'Our checking account'); eq(near('Lake Card, Jo', 'card', at('Lake Card, Sam', 'card'), at('Lake Card (Jo)', 'card')), 'Lake Card (Jo)');
+  const typed = base.concat(at('Family Account (Plains Bank)', 'checking')), m = buildMove(household(typed), all, MAP, { newId, today }); eq(m.counts.acct, 4); ok(m.notes.some(x => /^Family Checking is added as a new account\. It looks like Family Account/.test(x)));
+  const joined = { ...MAP, accounts: MAP.accounts.map(a => (a.name === 'Family Checking' ? { ...a, name: 'Family Account (Plains Bank)' } : a)) }, j = buildMove(household(typed), all, joined, { newId, today }); eq(j.counts.acct, 3); ok(!j.notes.some(x => /looks like/.test(x))); ok(j.changes.some(c => c.set.t === 'txn' && c.set.acct === 'Family Account (Plains Bank)'));
 });
 await t('running it twice adds nothing, and removed rows stay removed', () => {
   eq(buildMove(H, all, MAP, { newId, today, stored: moved.filter(r => r.t === 'txn') }).counts, {});

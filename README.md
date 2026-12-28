@@ -49,6 +49,8 @@ No account is needed for any of this.
 2. Name the household and choose a passphrase of at least 10 characters.
 3. Follow the card on Home. It walks through the steps below and remembers where you stopped.
 
+Not sure what a field means? Choose the **?** beside it for a short explanation in plain words.
+
 To keep it on your phone, open it there and use **Save to phone**.
 
 ## On a computer and on a phone
@@ -161,7 +163,7 @@ Storehouse reads Excel files. In Google Sheets, choose File, Download, Microsoft
 
 1. Open **More, Move in from a spreadsheet** and choose the file. Add earlier years as separate files if you have them.
 2. Say what each tab holds. Storehouse guesses first. It understands transactions, balances, net worth by date, paychecks, category lists, budget plans, rules, spending limits and notes. Only the tabs you choose are read.
-3. Match the account names. A spreadsheet often calls one account two names. Account numbers and vehicle numbers are trimmed from the names.
+3. Match the account names. A spreadsheet often calls one account two names. If you already added an account by hand, choose it under Already in Storehouse so you do not get a second one; Storehouse points out names that look alike. Account numbers and vehicle numbers are trimmed from the names.
 4. Look over what will be added, then move it in. One tap undoes it.
 
 **Run both for a while.** Under **More, Compare with a spreadsheet**, choose a fresh download. Storehouse lines up every transaction, category, balance and net worth figure as of the spreadsheet's own date, says why a figure differs when it knows, and lists what it cannot explain. It can also add what only the spreadsheet has.

@@ -1,5 +1,6 @@
 // Bring in a bank file or a pasted table: read it, show what would happen, then save.
-import { ask, btn, crumbs, editor, field, h, head, linkBtn, openRow, panel, pickFile, row, rows, toast, go, optionList, money } from './parts.js';
+import { HELP } from './help.js';
+import { ask, askedTitle, btn, crumbs, editor, field, h, head, linkBtn, openRow, panel, pickFile, row, rows, toast, go, optionList, money } from './parts.js';
 import { acctOptions } from './txn.js';
 import { db, view, today } from '../state.js';
 import { add } from '../data/db.js';
@@ -135,12 +136,12 @@ function beforeSending(p) {
 function review(s) {
   const H = db.h, p = s.parts[s.at], owed = !!(H.acct[p.acct] && H.acct[p.acct].owed), redraw = () => view.redraw();
   const cancel = () => { view.imp = null; redraw(); }, many = s.parts.length > 1 ? ` (${p.label ? p.label + ', ' : ''}${s.at + 1} of ${s.parts.length})` : '';
-  const pickAcct = field({ k: 'acct', label: 'Which account is this?', type: 'select', options: acctOptions(p.acct, 'Choose an account') }, p.acct, el => { p.acct = el.value; const o = !!(H.acct[p.acct] && H.acct[p.acct].owed); if (p.table && !p.known) p.map.sign = guessSign(p.table.rows, p.map.columns, o); redraw(); });
+  const pickAcct = field({ k: 'acct', label: 'Which account is this?', type: 'select', help: HELP.imp.acct, options: acctOptions(p.acct, 'Choose an account') }, p.acct, el => { p.acct = el.value; const o = !!(H.acct[p.acct] && H.acct[p.acct].owed); if (p.table && !p.known) p.map.sign = guessSign(p.table.rows, p.map.columns, o); redraw(); });
   const top = [crumbs('Import', '#/import'), head(`Reading ${s.name}${many}`, btn('Cancel', cancel, 'small'))];
   const ready = !p.table || columnsReady(p.map.columns);
-  const matcher = p.table && (!p.known || !ready || p.edit) && h('section', { class: 'panel' }, h('h2', null, ready ? 'Check the columns' : 'Match the columns'), h('p', { class: 'soft prose' }, 'Say what each column holds. Storehouse remembers this layout for next time.'),
+  const matcher = p.table && (!p.known || !ready || p.edit) && h('section', { class: 'panel' }, askedTitle(ready ? 'Check the columns' : 'Match the columns', HELP.imp.columns), h('p', { class: 'soft prose' }, 'Say what each column holds. Storehouse remembers this layout for next time.'),
     h('div', { class: 'scroll' }, h('table', null, h('thead', null, h('tr', null, p.table.header.map((name, i) => h('th', null, String(name), h('select', { 'aria-label': `What ${name} holds`, style: 'min-width:130px;margin-top:4px', onchange: e => { const c = p.map.columns; for (const k in c) if (c[k] === i) delete c[k]; if (e.target.value) c[e.target.value] = i; if (e.target.value === 'date') p.map.dateStyle = guessDateStyle(p.table.rows, i); redraw(); } }, optionList([['', 'Skip'], ...Object.entries(COLUMNS)], Object.keys(p.map.columns).find(k => p.map.columns[k] === i) || '')))))), h('tbody', null, p.table.rows.slice(0, 4).map(r => h('tr', null, p.table.header.map((_, i) => h('td', null, r[i] || ''))))))),
-    h('div', { class: 'filters' }, field({ k: 'ds', label: 'Dates are written', type: 'select', options: { mdy: 'Month first (3/14)', dmy: 'Day first (14/3)' } }, p.map.dateStyle, el => { p.map.dateStyle = el.value; redraw(); }).wrap, p.map.columns.amount != null && field({ k: 'sg', label: 'Purchases are', type: 'select', options: { normal: 'Negative numbers', flipped: 'Positive numbers' } }, p.map.sign, el => { p.map.sign = el.value; redraw(); }).wrap));
+    h('div', { class: 'filters' }, field({ k: 'ds', label: 'Dates are written', type: 'select', help: HELP.imp.dates, options: { mdy: 'Month first (3/14)', dmy: 'Day first (14/3)' } }, p.map.dateStyle, el => { p.map.dateStyle = el.value; redraw(); }).wrap, p.map.columns.amount != null && field({ k: 'sg', label: 'Purchases are', type: 'select', help: HELP.imp.sign, options: { normal: 'Negative numbers', flipped: 'Positive numbers' } }, p.map.sign, el => { p.map.sign = el.value; redraw(); }).wrap));
   if (!ready) return h('div', null, top, h('section', { class: 'panel' }, pickAcct.wrap), matcher, h('p', { class: 'soft', style: 'padding:0 16px' }, 'A date, a description and an amount are the least it needs.'));
   // Rows are read once and then belong to the person, so a correction stays until the columns are matched another way.
   const key = p.table ? JSON.stringify(p.map) : 'read'; if (p.key !== key) { p.key = key; p.got = p.table ? tableRows(p.table.rows, p.map) : { rows: p.rows, bad: p.bad }; }
