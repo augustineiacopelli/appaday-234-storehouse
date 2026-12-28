@@ -4,7 +4,7 @@ import { addDays, dayNum, dayWithin, parseDate } from './dates.js';
 import { readPages } from './listing.js';
 import { toCents } from './money.js';
 import { matchRule } from './rules.js';
-import { sameWords } from './copies.js';
+import { sameSpot, sameWords } from './copies.js';
 
 const text = v => String(v == null ? '' : v).replace(/&amp;/g, '&').trim().replace(/\s+/g, ' ');
 const lower = v => text(v).toLowerCase();
@@ -38,7 +38,7 @@ export function settle(incoming, existing) {
   const near = new Map(), days = new Set(taken.concat(left).map(t => split(t).at));
   if (days.size) existing.forEach(t => { if (!used.has(t)) { const s = split(t); if (days.has(s.at)) put(near, s.at, { t, words: s.words }); } });
   near.forEach(l => l.sort((a, b) => live(a.t, b.t)));
-  const twin = (r, only) => { const s = split(r), x = (near.get(s.at) || []).find(y => !used.has(y.t) && (!only || !y.t.del) && sameWords(y.words, s.words)); if (x) used.add(x.t); return x && x.t; };
+  const twin = (r, only) => { const s = split(r), pool = (near.get(s.at) || []).filter(y => !used.has(y.t) && (!only || !y.t.del)), x = pool.find(y => sameSpot(y.t, r)) || pool.find(y => sameWords(y.words, s.words)); if (x) used.add(x.t); return x && x.t; };
   // A removed copy whose twin is still here is not missing, so nobody is asked about bringing it back.
   const gone = taken.filter(t => !twin(t, true)), reworded = [], fresh = [];
   left.forEach(r => { const t = r.keep ? null : twin(r); if (!t) fresh.push(r); else if (t.del) gone.push(t); else reworded.push([r, t]); });

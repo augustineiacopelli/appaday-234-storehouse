@@ -114,7 +114,7 @@ Added to the wrong account anyway? **Import** lists the last few imports. **Undo
 
 ### The same thing twice
 
-Repeats in a file are skipped. So is a transaction the bank now words differently, when the day, the amount and the account are the same and one description is the other cut short. The import page lists those, and can add one anyway. Two purchases of the same amount on one day still count as two.
+Repeats in a file are skipped. So is a transaction the bank now words differently, when the day, the amount and the account are the same and either one description is the other cut short or the bank's running balance after both is the same. The import page lists those, and can add one anyway. Two purchases of the same amount on one day still count as two.
 
 If copies are already here, **Review** says so and shows each pair. The one with more filled in stays, you can choose the other one, or say they really are two. Nothing goes until you choose **Remove**, Undo brings it back, and a removed copy does not return with the next import.
 

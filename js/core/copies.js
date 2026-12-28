@@ -12,7 +12,12 @@ export function sameWords(a, b) {
   return !/[a-z0-9]/.test(next) || !/[a-z0-9]/.test(last) || x.length >= 12 && !(/\d/.test(last) && /\d/.test(next));
 }
 
+// True when the bank's own running balance after both is the same. With the same day, amount and account that is one line
+// of one statement, whatever the bank calls it: a second purchase would have moved the balance again.
+export const sameSpot = (a, b) => a.bal != null && b.bal != null && a.bal === b.bal;
+
 const worth = t => (isSplit(t) && splitOk(t) ? 4 : 0) + (t.cat ? 2 : 0) + (t.note || t.check ? 1 : 0);
+const like = (a, b) => { const p = a.raw || a.desc, q = b.raw || b.desc; return sameSpot(a, b) || tidy(p) !== tidy(q) && sameWords(p, q); };
 // Pairs already in the household, each with the one to keep: the one with more done to it, then the older one.
 // One download never lists a purchase twice, so two rows that came in together are two purchases. So are two from a
 // spreadsheet. apart is set once the household says so too.
@@ -24,7 +29,7 @@ export function copies(txns) {
     const list = g.slice().sort((a, b) => worth(b) - worth(a) || (a.seq || 0) - (b.seq || 0)), used = new Set();
     list.forEach((keep, i) => {
       if (used.has(keep)) return;
-      const drop = list.find((x, j) => j > i && !used.has(x) && (x.batch || '') !== (keep.batch || '') && tidy(x.raw || x.desc) !== tidy(keep.raw || keep.desc) && sameWords(x.raw || x.desc, keep.raw || keep.desc));
+      const pool = list.filter((x, j) => j > i && !used.has(x) && (x.batch || '') !== (keep.batch || '') && like(x, keep)), drop = pool.find(x => sameSpot(x, keep)) || pool[0];
       if (drop) { used.add(keep); used.add(drop); out.push({ keep, drop }); }
     });
   });

@@ -191,6 +191,10 @@ await t('a bank that shortens its descriptions adds nothing twice', () => {
   eq(plan([R('Transfer')], [{ ...L, desc: 'Rent', date: '2026-07-01', k: I.txnKey(L) }]), [0, 1, 1, 0], 'edits do not matter');
   const pairs = x => C.copies(x).map(p => [p.keep.id, p.drop.id]); eq(pairs([s, L]), [['l', 's']]); eq(pairs([L, L2, s]), [['l', 's']]); eq(pairs([L, L2, s, { ...s, id: 's2' }]), [['l', 's'], ['l2', 's2']]); eq(pairs([L, { ...s, batch: undefined }]), [], 'two rows of one spreadsheet are two'); eq(pairs([L, { ...s, apart: true }]), []); eq(pairs([L, { ...s, del: true }]), []); eq(pairs([L, { ...s, desc: 'Cafe' }]), []);
   eq(pairs([{ ...L, cat: '' }, { ...s, cat: 'g' }]), [['s', 'l']], 'the one that is sorted stays'); eq(C.dropCopy({ ...L, cat: '' }, { ...s, cat: 'g', note: 'n' }), [{ id: 's', set: { del: true } }, { id: 'l', set: { cat: 'g', note: 'n' } }]); eq(C.dropCopy(L, s), [{ id: 's', set: { del: true } }]);
+  const B = (x, bal) => ({ ...x, bal }), other = { ...s, desc: 'Online Move', cat: '' };
+  eq(pairs([B(L, 900), B(other, 900)]), [['l', 's']], 'the same running balance is the same line, whatever it is called'); eq(pairs([B(L, 900), B(other, 800)]), []); eq(pairs([B(L, 900), other]), []); eq(pairs([B(L, 900), { ...B(other, 900), batch: undefined }]), []); eq(pairs([B(L, 900), { ...B(other, 900), apart: true }]), []);
+  eq(pairs([B(L, 900), B({ ...L2, id: 'l3' }, 800), B(other, 800)]), [['l3', 's']], 'the balance picks between two');
+  eq(plan([B(R('Online Move'), 900)], [B(L, 900)]), [0, 1, 1, 0]); eq(plan([B(R('Online Move'), 800)], [B(L, 900)]), [1, 0, 0, 0]); eq(plan([R('Online Move')], [L]), [1, 0, 0, 0]); eq(plan([B(R('Online Move'), 900), B(R('Online Move'), 800)], [B(L, 900)]), [1, 1, 1, 0]); eq(plan([{ ...B(R('Online Move'), 900), keep: true }], [B(L, 900)]), [1, 0, 0, 0]);
   const v = V.review(household([rec('cat', { id: 'g', name: 'G', kind: 'expense' }), ...accts, L, s]), '2026-12-28'); eq(v.map(x => [x.txn.id, x.problem, x.copyOf.id]), [['s', true, 'l']], 'old copies show too, and only once');
 });
 await t('import plan: rules, category names, removed rows', () => {
