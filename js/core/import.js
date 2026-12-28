@@ -4,6 +4,7 @@ import { addDays, dayNum, dayWithin, parseDate } from './dates.js';
 import { readPages } from './listing.js';
 import { toCents } from './money.js';
 import { matchRule } from './rules.js';
+import { sameWords } from './copies.js';
 
 const text = v => String(v == null ? '' : v).replace(/&amp;/g, '&').trim().replace(/\s+/g, ' ');
 const lower = v => text(v).toLowerCase();
@@ -24,16 +25,24 @@ const usesComma = rows => { let yes = 0, no = 0; rows.slice(0, 200).forEach(r =>
 // ---------- identical rows are told apart by count ----------
 export const txnKey = t => [t.date, lower(t.desc), t.amt, t.acct].join('|');
 
-// The nth copy of a row is new only if fewer than n copies are already stored. k is the key saved at import, so later
-// edits do not make a row look new. Rows the household removed still count, so they do not come back.
-export function newRows(incoming, existing) {
-  const have = new Map(), seen = new Map();
-  for (const t of existing) { const k = t.k || txnKey(t); have.set(k, (have.get(k) || 0) + 1); }
-  return incoming.filter(t => {
-    const k = t.k || txnKey(t), n = (seen.get(k) || 0) + 1;
-    seen.set(k, n);
-    return n > (have.get(k) || 0);
-  });
+// Pairs incoming rows with stored ones, each stored one used once, so the nth copy of a row is new only if fewer than n
+// are here. k is the key saved at import, so later edits do not make a row look new. Rows the household removed still
+// count, so they do not come back. What is left over is tried again for a bank that now words the same row differently.
+// Returns { fresh, gone: removed ones that matched, reworded: [row, stored], used }.
+export function settle(incoming, existing) {
+  const pile = new Map(), used = new Set(), keyOf = t => t.k || txnKey(t), put = (m, k, v) => { const l = m.get(k); if (l) l.push(v); else m.set(k, [v]); }, live = (a, b) => !!a.del - !!b.del;
+  existing.forEach(t => put(pile, keyOf(t), t)); pile.forEach(l => { if (l.length > 1) l.sort(live); });
+  const met = [], left = [], next = new Map();
+  incoming.forEach(r => { const k = keyOf(r), n = next.get(k) || 0, t = (pile.get(k) || [])[n]; next.set(k, n + 1); if (t) { used.add(t); met.push(t); } else left.push(r); });
+  const taken = met.filter(t => t.del), split = t => { const p = keyOf(t).split('|'); return { at: [p[0], ...p.slice(-2)].join('|'), words: p.slice(1, -2).join('|') }; };
+  const near = new Map(), days = new Set(taken.concat(left).map(t => split(t).at));
+  if (days.size) existing.forEach(t => { if (!used.has(t)) { const s = split(t); if (days.has(s.at)) put(near, s.at, { t, words: s.words }); } });
+  near.forEach(l => l.sort((a, b) => live(a.t, b.t)));
+  const twin = (r, only) => { const s = split(r), x = (near.get(s.at) || []).find(y => !used.has(y.t) && (!only || !y.t.del) && sameWords(y.words, s.words)); if (x) used.add(x.t); return x && x.t; };
+  // A removed copy whose twin is still here is not missing, so nobody is asked about bringing it back.
+  const gone = taken.filter(t => !twin(t, true)), reworded = [], fresh = [];
+  left.forEach(r => { const t = r.keep ? null : twin(r); if (!t) fresh.push(r); else if (t.del) gone.push(t); else reworded.push([r, t]); });
+  return { fresh, gone, reworded, used };
 }
 
 // ---------- tables ----------
@@ -260,22 +269,15 @@ export function lookAlikes(fresh, existing, taken) {
 }
 
 // What an import would do, before anything is saved. existing is every transaction record, removed ones included.
-// from and alike give back the rows they were handed. loose turns on the look-alike check. A row with keep set has been looked at and is added anyway.
+// from, alike and reworded give back the rows they were handed. Reworded ones are already here and count as such. loose turns on the look-alike check. A row with keep set has been looked at and is added anyway.
 export function planImport({ rows, acct, existing, rules, cats, seq = 0, owed, loose }) {
   const byName = {};
   cats.forEach(c => { byName[lower(c.name)] = c.id; });
   const posted = rows.filter(r => !r.pending).map(r => ({ ...r, acct: r.acctId || acct, of: r }));
-  let fresh = newRows(posted, existing);
-  const isFresh = new Set(fresh), gone = {}, restore = [];
-  existing.forEach(t => { if (t.del) { const k = t.k || txnKey(t); (gone[k] = gone[k] || []).push(t); } });
-  posted.forEach(r => { if (!isFresh.has(r)) { const g = gone[r.k || txnKey(r)]; if (g && g.length) restore.push(g.pop()); } });
-  // Stored rows that an incoming row matched exactly cannot be a look-alike of another.
-  const same = {}, taken = new Set(); posted.forEach(r => { if (!isFresh.has(r)) { const k = r.k || txnKey(r); same[k] = (same[k] || 0) + 1; } });
-  existing.forEach(t => { const k = t.k || txnKey(t); if (same[k]) { same[k]--; taken.add(t); } });
-  const alike = loose ? lookAlikes(fresh.filter(r => !r.keep), existing, taken) : new Map();
-  fresh = fresh.filter(r => !alike.has(r));
+  const met = settle(posted, existing), restore = met.gone;
+  const alike = loose ? lookAlikes(met.fresh.filter(r => !r.keep), existing, met.used) : new Map(), fresh = met.fresh.filter(r => !alike.has(r));
   return {
-    from: fresh.map(r => r.of), alike: [...alike].map(([r, t]) => ({ row: r.of, txn: t })),
+    from: fresh.map(r => r.of), alike: [...alike].map(([r, t]) => ({ row: r.of, txn: t })), reworded: met.reworded.map(([r, t]) => ({ row: r.of, txn: t })),
     fresh: fresh.map((r, i) => {
       const rule = matchRule({ desc: r.desc, amt: r.amt, acct: r.acct }, rules);
       const t = { t: 'txn', date: r.date, desc: r.desc, raw: r.desc, amt: r.amt, acct: r.acct, cat: rule ? rule.cat : byName[lower(r.cat)] || '', seq: seq + i + 1, k: r.k || txnKey(r), del: false };

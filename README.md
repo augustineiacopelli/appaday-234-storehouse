@@ -102,6 +102,12 @@ A rule gives new transactions a category by itself. Open a transaction and choos
 
 That matters when a bank writes only "Transfer" or "Withdrawal" for very different things. Made from a line like that, a rule starts with its amount, direction and account filled in. The form shows what the rule matches before you save it. A new rule is placed behind any that cover a special case of it, so a general rule does not take over from a precise one.
 
+### The same thing twice
+
+Repeats in a file are skipped. So is a transaction the bank now words differently, when the day, the amount and the account are the same and one description is the other cut short. The import page lists those, and can add one anyway. Two purchases of the same amount on one day still count as two.
+
+If copies are already here, **Review** says so and shows each pair. The one with more filled in stays, you can choose the other one, or say they really are two. Nothing goes until you choose **Remove**, Undo brings it back, and a removed copy does not return with the next import.
+
 ### Balances from a picture
 
 **Accounts > From a picture** reads account balances from screenshots, to add accounts or update the ones you have. The same choice is on **Enter balances**. It saves the most work when one page lists several accounts. For one or two, typing is quicker.

@@ -2,13 +2,18 @@
 import { addDays, dayNum } from './dates.js';
 import { isSplit, partsOf, splitOk } from './ledger.js';
 import { matches } from './rules.js';
+import { copies } from './copies.js';
 
 export function review(h, today) {
   const year = today.slice(0, 4), recent = addDays(today, -27), big = h.set.bigCredit, out = [], twins = {};
   const add = (txn, why, problem) => out.push({ txn, why, problem });
   const key = t => [t.date, t.acct, t.amt].join('|');
   h.txns.forEach(t => { if (t.date >= recent) (twins[key(t)] = twins[key(t)] || []).push(t); });
+  // However old a copy is, it is counted twice, so these come first and are never timed out.
+  const pairs = copies(h.txns), drops = new Set(), mate = new Map();
+  pairs.forEach(({ keep, drop }) => { add(drop, `Here twice, also as ${keep.desc}`, true); out[out.length - 1].copyOf = keep; drops.add(drop); mate.set(keep, drop); });
   for (const t of h.txns) {
+    if (drops.has(t)) continue;
     if (t.date.slice(0, 4) < year && t.date < recent || !t.amt) continue;
     if (isSplit(t) && !splitOk(t)) { add(t, 'Split does not add up', true); continue; }
     const cats = partsOf(t).map(p => p.cat);
@@ -19,7 +24,7 @@ export function review(h, today) {
     const kind = h.cat[cats[0]].kind, owed = h.acct[t.acct] && h.acct[t.acct].owed;
     if (kind === 'expense' && t.amt >= big) add(t, 'Large credit in an expense category', false);
     else if (kind === 'transfer' && t.amt >= big && !owed) add(t, 'Transfer in that may have funded spending', false);
-    const twin = twins[key(t)].find(x => x !== t && x.desc.toLowerCase() !== t.desc.toLowerCase());
+    const twin = twins[key(t)].find(x => x !== t && x !== mate.get(t) && x.desc.toLowerCase() !== t.desc.toLowerCase());
     if (twin) add(t, `Possible duplicate of ${twin.desc}`, false);
   }
   return out.sort((a, b) => b.problem - a.problem || (a.txn.date < b.txn.date ? 1 : -1));

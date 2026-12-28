@@ -7,7 +7,7 @@ import { activity } from './ui/activity.js';
 import { dropped, importer } from './ui/import.js';
 import { budget, plan } from './ui/budget.js';
 import { account, accounts, quickEntry } from './ui/accounts.js';
-import { more, notes, payroll, reports, review, statement } from './ui/more.js';
+import { copiesPage, more, notes, payroll, reports, review, statement } from './ui/more.js';
 import { editTxn } from './ui/txn.js';
 import { subs } from './ui/subs.js';
 import { charts } from './ui/trends.js';
@@ -27,7 +27,7 @@ const PORTFOLIO = 'https://augustineiacopelli.github.io/appaday/';
 // [screen, tab, keeps typing]. A screen that keeps typing is not redrawn when a sync arrives.
 const ROUTES = {
   home: [home, 'home'], activity: [activity, 'activity'], import: [importer, 'activity', true], budget: [budget, 'budget'], plan: [plan, 'budget', true], accounts: [accounts, 'accounts'], account: [account, 'accounts'], balances: [quickEntry, 'accounts', true], shots: [shots, 'accounts', true],
-  more: [more, 'more'], review: [review, 'more'], rules: [rules, 'more'], flags: [flags, 'more'], bills: [bills, 'more'], subs: [subs, 'more'], charts: [charts, 'home'], goals: [goals, 'more'], debt: [debt, 'more'], rates: [ratesPage, 'more'], reports: [reports, 'more'], recap: [recap, 'more'], payroll: [payroll, 'more'], notes: [notes, 'more'], statement: [statement, 'more', true], tour: [tour, 'more'],
+  more: [more, 'more'], review: [review, 'more'], copies: [copiesPage, 'more'], rules: [rules, 'more'], flags: [flags, 'more'], bills: [bills, 'more'], subs: [subs, 'more'], charts: [charts, 'home'], goals: [goals, 'more'], debt: [debt, 'more'], rates: [ratesPage, 'more'], reports: [reports, 'more'], recap: [recap, 'more'], payroll: [payroll, 'more'], notes: [notes, 'more'], statement: [statement, 'more', true], tour: [tour, 'more'],
   settings: [settings, '', true], people: [people, ''], categories: [categories, ''], sharing: [sharing, '', true], email: [morning, '', true], backup: [backup, ''], setup: [setup, ''], movein: [movein, 'more', true], compare: [compare, 'more', true]
 };
 const TABS = [['home', 'Home'], ['activity', 'Activity'], ['budget', 'Budget'], ['accounts', 'Accounts'], ['more', 'More']];

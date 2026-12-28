@@ -6,6 +6,7 @@ import * as B from '../js/core/budget.js';
 import * as Bal from '../js/core/balances.js';
 import * as F from '../js/core/forecast.js';
 import * as I from '../js/core/import.js';
+import * as C from '../js/core/copies.js';
 import * as R from '../js/core/rules.js';
 import * as V from '../js/core/review.js';
 import * as X from '../js/core/xlsx.js';
@@ -27,6 +28,7 @@ const rec = (t, o) => ({ t, id: o.id || 'r' + ++id, ...o });
 const T = (date, desc, amt, acct = 'chk', x = {}) => rec('txn', { date, desc, amt, acct, cat: 'g', ...x });
 
 // ---------- money and dates ----------
+const fresh = (rows, have) => I.settle(rows, have).fresh;
 await t('money', () => { for (const [a, b] of [['$1,234.50', 123450], ['(12.00)', -1200], ['-5', -500], ['-$5.10', -510], ['$(5.10)', -510], [0.29, 29], ['12-', -1200], ['', null], ['n/a', null], ['.5', 50], ['1.2.3', null], ['1-2', null], [1.005, 101], ['1.005', 101], [-1.005, -101], ['0.00', 0], ['+7', 700]]) eq(M.toCents(a), b, String(a)); });
 await t('usd', () => { eq(M.usd(-123456), '-$1,234.56'); eq(M.usd(-40, true), '$0'); eq(M.usd(150, true), '$2'); eq(M.plain(1200), '12'); });
 await t('dates', () => {
@@ -144,7 +146,7 @@ await t('payoff', () => {
 // ---------- import ----------
 await t('count dedupe', () => {
   const a = T('2026-03-01', 'Cafe', -500);
-  eq(I.newRows([a, a, a], [a]).length, 2); eq(I.newRows([a, a], [a, a]).length, 0); eq(I.newRows([a], [{ ...a, del: true }]).length, 0); eq(I.newRows([a], [{ ...a, k: I.txnKey(a), desc: 'Renamed', date: '2026-03-02' }]).length, 0);
+  eq(fresh([a, a, a], [a]).length, 2); eq(fresh([a, a], [a, a]).length, 0); eq(fresh([a], [{ ...a, del: true }]).length, 0); eq(fresh([a], [{ ...a, k: I.txnKey(a), desc: 'Renamed', date: '2026-03-02' }]).length, 0);
 });
 const table = (src, owed) => { const r = I.readBankText(src); eq(r.kind, 'table'); const f = { columns: r.table.columns, dateStyle: I.guessDateStyle(r.table.rows, r.table.columns.date), sign: I.guessSign(r.table.rows, r.table.columns, owed) }; return I.tableRows(r.table.rows, f); };
 await t('CSV: quotes, commas, parentheses, minus styles, newest first', () => {
@@ -172,6 +174,18 @@ await t('OFX and QFX', () => {
   eq(s.length, 1); eq(s[0].rows.map(r => [r.date, r.desc, r.amt, r.note]), [['2026-03-02', 'Pay', 10000, ''], ['2026-03-03', 'Tom & Co', -4510, 'Lunch']]); eq(s[0].ledger, { date: '2026-03-04', cents: 95490 }); eq(s[0].signature, 'ofx:1222');
 });
 await t('QIF', () => eq(I.readBankText("!Type:Bank\nD1/ 5'26\nT-1,200.00\nPRent\nN101\nMJan\n^\nD1/6'26\nT50\nPGift\n^\n").statements[0].rows.map(r => [r.date, r.desc, r.amt, r.check, r.note]), [['2026-01-05', 'Rent', -120000, '101', 'Jan'], ['2026-01-06', 'Gift', 5000, '', '']]));
+await t('a bank that shortens its descriptions adds nothing twice', () => {
+  ok(C.sameWords('Transfer Pat Harper', 'TRANSFER') && C.sameWords('Harper Orig', 'Harper Orig Pat Har') && C.sameWords('PRAIRIE POWER PAYM', 'Prairie Power Payment') && C.sameWords('Shop #12', 'shop  #12')); ok(!C.sameWords('Shop #1', 'Shop #12') && !C.sameWords('Corner Market 1', 'Corner Market 12') && !C.sameWords('Trans', 'Transfer') && !C.sameWords('', 'x') && !C.sameWords('Transfer to Pat', 'Transfer from Pat'));
+  const D = '2026-06-01', R = (desc, amt = -7100) => ({ date: D, desc, amt }), S = (id, desc, x) => T(D, desc, -7100, 'chk', { id, seq: 1, ...x }), plan = (rows, existing) => { const p = I.planImport({ rows, acct: 'chk', existing, rules: [], cats: [] }); return [p.fresh.length, p.already, p.reworded.length, p.restore.length]; };
+  const L = S('l', 'Transfer Pat Harper'), L2 = S('l2', 'Transfer Pat Harper'), s = S('s', 'Transfer', { batch: 'b', seq: 9, cat: '' });
+  eq(plan([R('Transfer')], [L]), [0, 1, 1, 0]); eq(plan([R('Transfer Pat Harper')], [s]), [0, 1, 1, 0], 'either way round'); eq(plan([R('Transfer'), R('Transfer')], [L]), [1, 1, 1, 0], 'a second purchase is still new'); eq(plan([R('Transfer'), R('Transfer')], [L, L2]), [0, 2, 2, 0]);
+  eq(plan([R('Transfer'), R('Transfer Pat Harper')], [L]), [1, 1, 0, 0], 'the exact one is matched first'); eq(plan([R('Transfer', -7101)], [L]), [1, 0, 0, 0]); eq(plan([{ ...R('Transfer'), date: '2026-06-02' }], [L]), [1, 0, 0, 0]); eq(plan([{ ...R('Transfer'), keep: true }], [L]), [1, 0, 0, 0]);
+  eq(plan([R('Transfer')], [L, { ...s, del: true }]), [0, 1, 0, 0], 'a cleared copy is not offered back'); eq(plan([R('Transfer')], [{ ...L, del: true }]), [0, 0, 0, 1]); eq(plan([R('Transfer')], [{ ...s, del: true }]), [0, 0, 0, 1]); eq(plan([R('Transfer'), R('Transfer')], [L, { ...s, del: true }]), [1, 1, 0, 0]);
+  eq(plan([R('Transfer')], [{ ...L, desc: 'Rent', date: '2026-07-01', k: I.txnKey(L) }]), [0, 1, 1, 0], 'edits do not matter');
+  const pairs = x => C.copies(x).map(p => [p.keep.id, p.drop.id]); eq(pairs([s, L]), [['l', 's']]); eq(pairs([L, L2, s]), [['l', 's']]); eq(pairs([L, L2, s, { ...s, id: 's2' }]), [['l', 's'], ['l2', 's2']]); eq(pairs([L, { ...s, batch: undefined }]), [], 'two rows of one spreadsheet are two'); eq(pairs([L, { ...s, apart: true }]), []); eq(pairs([L, { ...s, del: true }]), []); eq(pairs([L, { ...s, desc: 'Cafe' }]), []);
+  eq(pairs([{ ...L, cat: '' }, { ...s, cat: 'g' }]), [['s', 'l']], 'the one that is sorted stays'); eq(C.dropCopy({ ...L, cat: '' }, { ...s, cat: 'g', note: 'n' }), [{ id: 's', set: { del: true } }, { id: 'l', set: { cat: 'g', note: 'n' } }]); eq(C.dropCopy(L, s), [{ id: 's', set: { del: true } }]);
+  const v = V.review(household([rec('cat', { id: 'g', name: 'G', kind: 'expense' }), ...accts, L, s]), '2026-12-28'); eq(v.map(x => [x.txn.id, x.problem, x.copyOf.id]), [['s', true, 'l']], 'old copies show too, and only once');
+});
 await t('import plan: rules, category names, removed rows', () => {
   const old = T('2026-01-02', 'Cafe', -500, 'chk', { del: true }), rows = [{ date: '2026-01-02', desc: 'Cafe', amt: -500 }, { date: '2026-01-03', desc: 'Fuel stop', amt: -600, cat: 'groceries' }, { date: '2026-01-03', desc: 'Other', amt: -1, cat: 'Groceries' }];
   const p = I.planImport({ rows, acct: 'chk', existing: [old], rules: [{ id: 'r', pattern: 'fuel', match: 'contains', cat: 'gas', priority: 1 }], cats: [{ id: 'g', name: 'Groceries' }], seq: 10 });
@@ -258,7 +272,7 @@ await t('AI replies', () => {
 
 await t('speed: 100,000 transactions', () => {
   const big = Array.from({ length: 100000 }, (_, i) => ({ t: 'txn', id: 'b' + i, date: D.addDays('2010-01-01', i % 6000), desc: 'm' + i % 900, amt: -i % 9000, acct: 'chk', cat: 'c' + i % 60, seq: i }));
-  const s = performance.now(), h = household([...accts, ...ent, ...big]), b = Bal.balances(h); L.netByCat(h.txns, '2026-01-01', '2026-12-31'); I.newRows(big.slice(0, 500), big); Bal.netSeries(h, b, '2025-06-01', '2026-06-01'); V.review(h, '2026-06-01');
+  const s = performance.now(), h = household([...accts, ...ent, ...big]), b = Bal.balances(h); L.netByCat(h.txns, '2026-01-01', '2026-12-31'); I.settle(big.slice(0, 500), big); Bal.netSeries(h, b, '2025-06-01', '2026-06-01'); V.review(h, '2026-06-01');
   const ms = Math.round(performance.now() - s); console.log('  100k rows: household, year totals, duplicates, a year of net worth, review:', ms, 'ms'); ok(ms < 3000);
 });
 // ---------- subscriptions ----------

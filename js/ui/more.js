@@ -9,6 +9,9 @@ import { KINDS } from '../data/starter.js';
 import { toCents, usd } from '../core/money.js';
 import { addDays, addMonths, fullDate, monthEnd, shortDate, yearStart } from '../core/dates.js';
 import { review as reviewList } from '../core/review.js';
+import { copies, dropCopy } from '../core/copies.js';
+import { isSplit } from '../core/ledger.js';
+import { acctName, catName } from '../core/household.js';
 import { COLS, ROWS, csv, runReport } from '../core/reports.js';
 import { quarterKey } from '../core/recap.js';
 import { versionOn } from '../core/budget.js';
@@ -20,10 +23,21 @@ const MENU = [['Sort and check', [['#/review', 'Review', 'Things without a categ
 export const more = () => h('div', null, head('More'), h('div', { class: 'cols' }, MENU.map(([t, list]) => panel(t, '', rows(list.map(([href, name, sub]) => h('li', null, h('a', { class: 'row', href }, h('span', { class: 'l' }, name, sub && h('span', { class: 'soft' }, sub))))))))));
 
 export function review() {
-  const list = reviewList(db.h, today()), wrong = list.filter(x => x.problem), look = list.filter(x => !x.problem);
+  const list = reviewList(db.h, today()), twice = list.filter(x => x.copyOf), wrong = list.filter(x => x.problem && !x.copyOf), look = list.filter(x => !x.problem);
   const block = (items, reviewed) => { const seen = new Set(); return h('ul', { class: 'rows' }, items.filter(x => !seen.has(x.txn.id + x.why) && seen.add(x.txn.id + x.why)).slice(0, 100).map(x => { const li = txnRow(x.txn); li.append(h('div', { style: 'grid-column:1/-1;display:flex;gap:12px;align-items:center' }, h('span', { class: x.problem ? 'soft bad' : 'soft', style: 'flex:1' }, x.why), reviewed && btn('Looks right', async () => { await db.save([{ id: x.txn.id, set: { ok: true } }], 'Reviewed'); toast('Marked as reviewed', 'Undo', () => db.undo()); }, 'small'))); return li; }), items.length > 100 && h('li', { class: 'row soft' }, `And ${items.length - 100} more after these.`)); };
   return h('div', null, crumbs('More', '#/more'), head('Review'), !list.length && panel('All clear', 'Every transaction this year has a category, and nothing recent looks odd.', h('div', { class: 'btns' }, go('Import a file', '#/import', 'main'))),
+    twice.length > 0 && panel(`${twice.length} here twice`, 'The bank changed how it words these, so they came in again and are counted twice. Look them over before anything is removed.', h('div', { class: 'btns' }, go('Look at the copies', '#/copies', 'main'))),
     wrong.length > 0 && panel(`${wrong.length} to fix`, 'This year. Until these are sorted, the totals are not quite right.', block(wrong)), look.length > 0 && panel(`${look.length} worth a look`, 'From the last 28 days. They may be fine.', block(look, true)));
+}
+
+// ---------- copies ----------
+export function copiesPage() {
+  const H = db.h, swap = view.swap || (view.swap = new Set()), list = copies(H.txns).map(x => (swap.has(x.drop.id) || swap.has(x.keep.id) ? { keep: x.drop, drop: x.keep } : x)), clear = async some => { await db.save(some.flatMap(x => dropCopy(x.keep, x.drop)), 'Copies removed'); toast(`${some.length} removed`, 'Undo', () => db.undo()); };
+  const about = t => [isSplit(t) ? `split in ${t.parts.length}` : t.cat ? catName(H, t.cat) : 'no category', t.note].filter(Boolean).join(', '), flip = x => { if (!swap.delete(x.keep.id) && !swap.delete(x.drop.id)) swap.add(x.drop.id); view.redraw(); };
+  return h('div', null, crumbs('Review', '#/review'), head('Here twice'), !list.length ? panel('No copies', 'Nothing here looks like the same transaction twice.')
+    : [panel(`${list.length} ${list.length === 1 ? 'copy' : 'copies'} to remove`, 'Each pair has the same day, amount and account, and one name is the other cut short. They came in at different times. The one with more filled in stays, and takes over a category or note that only the other one has. A removed copy does not come back with the next import.', h('div', { class: 'btns' }, btn(list.length === 1 ? 'Remove the copy' : `Remove ${list.length} copies`, () => clear(list), 'main'))),
+      h('section', { class: 'panel' }, rows(list.slice(0, 100).map(x => h('li', { class: 'row' }, h('span', { class: 'l' }, h('b', null, 'Keep: '), x.keep.desc, h('span', { class: 'soft' }, about(x.keep)), h('b', null, 'Remove: '), x.drop.desc, h('span', { class: 'soft' }, about(x.drop)), h('span', { class: 'soft' }, `${fullDate(x.keep.date)}, ${acctName(H, x.keep.acct)}`),
+        h('span', { class: 'acts' }, linkBtn('Keep the other one', () => flip(x), { 'aria-label': `Keep ${x.drop.desc} instead` }), linkBtn('These are two', async () => { await db.save([{ id: x.drop.id, set: { apart: true } }], 'Kept both'); toast('Both stay', 'Undo', () => db.undo()); }, { 'aria-label': `${x.keep.desc} and ${x.drop.desc} are two transactions` }))), h('span', { class: 'r' }, money(x.keep.amt))))), list.length > 100 && h('p', { class: 'soft' }, `And ${list.length - 100} more after these.`))]);
 }
 
 // ---------- reports ----------

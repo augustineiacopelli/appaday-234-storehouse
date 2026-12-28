@@ -568,11 +568,56 @@ function replay(rules, txns, onlyEmpty) {
 return { matches, orderRules, ruleReady, fits, matchRule, sameRule, narrower, placeFor, ruleReport, replay };
 })();
 
+// js/core/copies.js
+core.copies = (function () {
+  const { isSplit, splitOk } = core.ledger;
+// The same transaction under two wordings. Banks change how much of a description they send, so "Transfer Pat Harper"
+// in one download can be "Transfer" in the next. The day, the amount and the account still agree to the cent.
+
+const tidy = s => String(s || '').trim().replace(/\s+/g, ' ').toLowerCase();
+
+// True when one wording is the other one cut short: at the end of a word, or anywhere once there is plenty to go by.
+function sameWords(a, b) {
+  const p = tidy(a), q = tidy(b), x = p.length <= q.length ? p : q, y = x === p ? q : p;
+  if (!x || !y.startsWith(x)) return false;
+  const last = x[x.length - 1], next = y[x.length] || ' ';
+  return !/[a-z0-9]/.test(next) || !/[a-z0-9]/.test(last) || x.length >= 12 && !(/\d/.test(last) && /\d/.test(next));
+}
+
+const worth = t => (isSplit(t) && splitOk(t) ? 4 : 0) + (t.cat ? 2 : 0) + (t.note || t.check ? 1 : 0);
+// Pairs already in the household, each with the one to keep: the one with more done to it, then the older one.
+// One download never lists a purchase twice, so two rows that came in together are two purchases. So are two from a
+// spreadsheet. apart is set once the household says so too.
+function copies(txns) {
+  const groups = new Map(), out = [];
+  txns.forEach(t => { if (t.del || t.apart || !t.amt) return; const k = t.date + '|' + t.amt + '|' + t.acct, g = groups.get(k); if (g) g.push(t); else groups.set(k, [t]); });
+  groups.forEach(g => {
+    if (g.length < 2) return;
+    const list = g.slice().sort((a, b) => worth(b) - worth(a) || (a.seq || 0) - (b.seq || 0)), used = new Set();
+    list.forEach((keep, i) => {
+      if (used.has(keep)) return;
+      const drop = list.find((x, j) => j > i && !used.has(x) && (x.batch || '') !== (keep.batch || '') && tidy(x.raw || x.desc) !== tidy(keep.raw || keep.desc) && sameWords(x.raw || x.desc, keep.raw || keep.desc));
+      if (drop) { used.add(keep); used.add(drop); out.push({ keep, drop }); }
+    });
+  });
+  return out.sort((a, b) => (a.keep.date < b.keep.date ? 1 : a.keep.date > b.keep.date ? -1 : 0));
+}
+// Removes one of a pair. Whatever only the removed one had moves to the one that stays.
+function dropCopy(keep, drop) {
+  const set = {};
+  if (!isSplit(keep) && isSplit(drop) && splitOk(drop)) set.parts = drop.parts; else if (!isSplit(keep) && !keep.cat && drop.cat) set.cat = drop.cat;
+  ['note', 'check'].forEach(k => { if (!keep[k] && drop[k]) set[k] = drop[k]; });
+  return [{ id: drop.id, set: { del: true } }, ...(Object.keys(set).length ? [{ id: keep.id, set }] : [])];
+}
+return { sameWords, copies, dropCopy };
+})();
+
 // js/core/review.js
 core.review = (function () {
   const { addDays, dayNum } = core.dates;
   const { isSplit, partsOf, splitOk } = core.ledger;
   const { matches } = core.rules;
+  const { copies } = core.copies;
 // The to-do list for the ledger: things that are wrong, then things worth a look. Also spending flags and goals.
 
 function review(h, today) {
@@ -580,7 +625,11 @@ function review(h, today) {
   const add = (txn, why, problem) => out.push({ txn, why, problem });
   const key = t => [t.date, t.acct, t.amt].join('|');
   h.txns.forEach(t => { if (t.date >= recent) (twins[key(t)] = twins[key(t)] || []).push(t); });
+  // However old a copy is, it is counted twice, so these come first and are never timed out.
+  const pairs = copies(h.txns), drops = new Set(), mate = new Map();
+  pairs.forEach(({ keep, drop }) => { add(drop, `Here twice, also as ${keep.desc}`, true); out[out.length - 1].copyOf = keep; drops.add(drop); mate.set(keep, drop); });
   for (const t of h.txns) {
+    if (drops.has(t)) continue;
     if (t.date.slice(0, 4) < year && t.date < recent || !t.amt) continue;
     if (isSplit(t) && !splitOk(t)) { add(t, 'Split does not add up', true); continue; }
     const cats = partsOf(t).map(p => p.cat);
@@ -591,7 +640,7 @@ function review(h, today) {
     const kind = h.cat[cats[0]].kind, owed = h.acct[t.acct] && h.acct[t.acct].owed;
     if (kind === 'expense' && t.amt >= big) add(t, 'Large credit in an expense category', false);
     else if (kind === 'transfer' && t.amt >= big && !owed) add(t, 'Transfer in that may have funded spending', false);
-    const twin = twins[key(t)].find(x => x !== t && x.desc.toLowerCase() !== t.desc.toLowerCase());
+    const twin = twins[key(t)].find(x => x !== t && x !== mate.get(t) && x.desc.toLowerCase() !== t.desc.toLowerCase());
     if (twin) add(t, `Possible duplicate of ${twin.desc}`, false);
   }
   return out.sort((a, b) => b.problem - a.problem || (a.txn.date < b.txn.date ? 1 : -1));
