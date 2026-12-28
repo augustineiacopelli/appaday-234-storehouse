@@ -10,6 +10,7 @@ import * as R from '../js/core/rules.js';
 import * as V from '../js/core/review.js';
 import * as X from '../js/core/xlsx.js';
 import { payoff } from '../js/core/debt.js';
+import { buildRecap, due, isKey, periods, span } from '../js/core/recap.js';
 import { pace, runReport, csv, trend } from '../js/core/reports.js';
 import { household } from '../js/core/household.js';
 import { alike, budgetTasks, freshActions, newTask } from '../js/core/tasks.js';
@@ -194,6 +195,16 @@ await t('flags', () => {
 });
 
 // ---------- reports, workbook, tasks, AI replies ----------
+await t('quarter and year reports agree with each other and with the budget', () => {
+  const X = (id, date, amt, cat, more) => ({ id, t: 'txn', date, desc: id, amt, cat, acct: 'a', ...more }), H = household([{ id: 'set', t: 'set' }, { id: 'a', t: 'acct', name: 'A', kind: 'checking', live: true }, { id: 'b', t: 'bal', acct: 'a', date: '2025-12-31', cents: 100000 }, { id: 'g', t: 'group', name: 'Home' }, { id: 'pay', t: 'cat', name: 'Pay', kind: 'income' }, { id: 'food', t: 'cat', name: 'Food', kind: 'expense', type: 'committed', group: 'g' }, { id: 'move', t: 'cat', name: 'Move', kind: 'transfer' },
+    { id: 'p', t: 'plan', start: '2025-01-01', income: 1200000, surplus: 0, lines: { food: 10000 } }, X('old', '2025-01-01', -5000, 'food'), X('o4', '2025-11-01', -20000, 'food'), X('in', '2026-10-01', 90000, 'pay'), X('buy', '2026-10-02', -30000, 'food'), X('back', '2026-12-31', 4000, 'food'), X('shift', '2026-11-01', -50000, 'move'), X('loose', '2026-12-30', -1500, ''), X('jan', '2027-01-02', -100, 'food'), X('spring', '2026-02-01', -7000, 'food')]);
+  const q = buildRecap(H, '2026-Q4', '2027-01-05'), y = buildRecap(H, '2026', '2027-01-05'), all = [1, 2, 3, 4].map(n => buildRecap(H, '2026-Q' + n, '2027-01-05'));
+  eq([q.got, q.spent, q.kept, q.soFar, q.when], [90000, 27500, 62500, false, 'Oct 1, 2026 to Dec 31, 2026']); eq(q.months.map(m => [m.month, m.got, m.spent]), [['2026-10', 90000, 30000], ['2026-11', 0, 0], ['2026-12', 0, -2500]]);
+  eq(all.reduce((n, r) => n + r.spent, 0), y.spent); ok(Math.abs(all.reduce((n, r) => n + r.plan.budget, 0) - y.plan.budget) <= 4); eq(y.plan.budget, 120000); eq(y.spent, B.budgetTable(H, 'year', '2026-12-31').spent);
+  eq(q.past.map(p => [p.name, p.spent]), [['3rd quarter 2026', 0], ['4th quarter 2025', 20000]]); eq(q.moved, [{ name: 'Food', now: 26000, was: 20000 }]); eq(q.big.map(b => b.desc), ['buy', 'loose']); ok(q.notes.some(n => n.includes('no category'))); eq(q.net.to - q.net.from, 90000 - 30000 + 4000 - 50000 - 1500);
+  const part = buildRecap(H, '2026-Q4', '2026-10-31'); ok(part.soFar && part.past[1].name.endsWith('by this point')); eq([part.past[1].spent, part.spent], [0, 30000]); eq(buildRecap(H, '2025', '2027-01-05').past, [], 'nothing earlier to compare with');
+  eq(due(H, '2027-01-05'), ['2026', '2026-Q4']); eq(due(H, '2027-01-01'), []); eq(due(H, '2027-04-02'), []); eq(due(H, '2027-04-10'), ['2027-Q1']); eq(periods(H, '2027-01-05').slice(0, 4).map(p => p.key), ['2027', '2027-Q1', '2026', '2026-Q4']); eq(span('2028-Q1').to, '2028-03-31'); ok(!isKey('2026-Q5') && !isKey('x') && !isKey(undefined));
+});
 await t('reports', () => {
   const h = household([...accts, rec('cat', { id: 'g', name: 'Groceries', kind: 'expense' }), T('2026-01-05', 'A', -500), T('2026-02-05', 'A', -700), T('2026-02-06', 'A', 200)]);
   const r = runReport(h, { rows: 'cat', cols: 'month', from: '2026-01-01', to: '2026-02-28', show: 'spent' }); eq(r.rows, [{ name: 'Groceries', cells: [500, 500], total: 1000 }]);

@@ -63,4 +63,14 @@ await t('old transactions are pointed out in the email and to Claude, recent one
   const h = household(copy().records), last = h.txns[h.txns.length - 1].date, at = n => { const d = addDays(last, n), r = buildReport(h, d, { url: 'x' }); return [renderEmail(r), factsText(h, r, d)]; };
   const [near, nearFacts] = at(4), [far, farFacts] = at(5); ok(!near.html.includes('not counted yet') && !nearFacts.includes('NEWEST')); ok(far.html.includes('not counted yet') && far.text.includes('not counted yet') && farFacts.includes('NEWEST TRANSACTION'));
 });
+await t('quarter and year reports go out once, when the imports reach past the end, or on the tenth day', () => {
+  const upTo = d => ({ records: buildSample(recipe, d).map(r => (r.t === 'set' ? { ...copy().records.find(x => x.t === 'set') } : r)) }), run = (last, now, email = {}) => { const g = ready(); g.set(now + 'T12:05:00Z'); const c = { ...copy(email, last + 'T11:00:00.000Z'), ...upTo(last) }; c.records = c.records.map(r => (r.t === 'set' ? { ...r, email: { ...r.email, trial: false, ...email } } : r)); ok(g.go('save', { copy: c }).ok); g.G.daily(); return g; }, subjects = g => g.mails.map(m => m.subject).filter(s => /report$/.test(s));
+  const both = ['Storehouse: your 2026 report', 'Storehouse: your 4th quarter 2026 report'];
+  let g = run('2027-01-04', '2027-01-05'); eq(subjects(g), both); eq(g.mails[1].to, 'a@example.com,b@example.com'); ok(g.mails[1].htmlBody.includes('#/recap?p=2026') && g.mails[1].htmlBody.length < 85000);
+  g.set('2027-01-06T12:05:00Z'); g.G.daily(); eq(subjects(g), both, 'once only');
+  eq(subjects(run('2026-12-30', '2027-01-05')), [], 'waits for the last days'); eq(subjects(run('2026-12-30', '2027-01-10')), both); eq(subjects(run('2027-01-04', '2027-01-20')), []); eq(subjects(run('2027-01-04', '2027-01-05', { recaps: false })), []); eq(subjects(run('2027-04-03', '2027-04-04')), ['Storehouse: your 1st quarter 2027 report']);
+  g = run('2027-01-04', '2027-01-05', { trial: true }); eq(g.mails.map(m => m.to), Array(3).fill('owner@example.com')); ok(g.mails[1].subject.startsWith('Trial: '));
+  const again = { ...copy({}, '2027-01-05T11:00:00.000Z'), ...upTo('2027-01-04') }; again.records = again.records.map(r => (r.t === 'set' ? { ...r, email: { ...r.email, trial: false } } : r)); g.go('save', { copy: again }); g.set('2027-01-06T12:05:00Z'); g.G.daily(); eq(g.mails.slice(-2).map(m => m.to), Array(2).fill('a@example.com,b@example.com'), 'trial copies do not use up the real ones');
+  eq(g.go('recap', { key: '2026-Q3' }).to, 'owner@example.com'); ok(!g.go('recap', { key: 'x' }).ok); g = run('2027-01-04', '2027-01-05', { summaryOnly: true }); ok(!g.mails[1].body.includes('LARGEST') && g.mails[1].body.includes('REPORT IS READY'));
+});
 done('worker');

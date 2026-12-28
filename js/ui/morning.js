@@ -11,12 +11,12 @@ import { guide } from './sharing.js';
 
 let busy = false;
 const run = async (job, done) => { if (busy) return; busy = true; view.redraw(); try { const r = await job(); if (done) toast(typeof done === 'function' ? done(r) : done); } catch (e) { toast(e.message); } busy = false; view.redraw(); };
-const show = html => dialog('The morning email', h('div', null, h('iframe', { title: 'Email preview', sandbox: '', srcdoc: html, style: 'width:100%;height:68dvh;border:1px solid var(--line);border-radius:8px;background:#fff' })));
+export const show = (html, title = 'The morning email') => dialog(title, h('div', null, h('iframe', { title: 'Email preview', sandbox: '', srcdoc: html, style: 'width:100%;height:68dvh;border:1px solid var(--line);border-radius:8px;background:#fff' })));
 export function preview() {
   const r = report(), ai = db.get('ai');
   show(renderEmail({ ...r, ai: ai ? { summary: ai.summary, actions: ai.actions } : null }).html);
 }
-const send = action => callWorker(db.h.set.worker, 'save', { copy: copyOf(db) }).catch(e => { if (!/newer copy/.test(e.message)) throw e; }).then(() => callWorker(db.h.set.worker, action));
+export const send = (action, more) => callWorker(db.h.set.worker, 'save', { copy: copyOf(db) }).catch(e => { if (!/newer copy/.test(e.message)) throw e; }).then(() => callWorker(db.h.set.worker, action, more));
 const setEmail = more => db.save([{ id: 'set', set: { email: { ...db.h.set.email, ...more } } }], 'Email setting changed');
 
 export function morning() {
@@ -42,7 +42,7 @@ export function morning() {
   const tick = (k, label, hint, help) => field({ k, label, hint, help, type: 'check' }, E[k], el => setEmail({ [k]: el.checked })).wrap;
   return h('div', null, crumbs('Settings', '#/settings'), head('Morning email'), see, !on ? setup : [
     panel(!E.on ? 'The daily email is off' : E.trial ? 'Trial: it goes only to you' : `It goes to ${E.to.length === 1 ? E.to[0] : `${E.to.length} people`}`, E.on && E.trial ? 'While you try Storehouse out, the email goes only to the Google account that owns the script, whoever is listed below.' : '', courier.state && h('p', { class: 'bad' }, courier.state),
-      h('div', { class: 'stack gap' }, tick('on', 'Send it every morning'), field({ k: 'hour', label: 'Around', type: 'select', options: hours }, E.hour, el => setEmail({ hour: +el.value })).wrap, to.wrap, tick('ai', 'Include the AI summary', 'Needs a Claude key in the script.', HELP.email.ai), tick('summaryOnly', 'Leave out transactions and balances', 'Email stays in inboxes for years. This sends only how the month stands and how many items need sorting.')),
+      h('div', { class: 'stack gap' }, tick('on', 'Send it every morning'), field({ k: 'hour', label: 'Around', type: 'select', options: hours }, E.hour, el => setEmail({ hour: +el.value })).wrap, to.wrap, tick('ai', 'Include the AI summary', 'Needs a Claude key in the script.', HELP.email.ai), tick('recaps', 'Also send a report when a quarter or a year ends', '', HELP.email.recaps), tick('summaryOnly', 'Leave out transactions and balances', 'Email stays in inboxes for years. This sends only how the month stands and how many items need sorting.')),
       h('div', { class: 'btns' }, btn(busy ? 'Working...' : 'Send me a test now', () => run(() => send('sendTest'), r => `Sent to ${r.to}`), '', { disabled: busy }), E.trial ? btn('Switch to daily email for everyone', () => { if (!E.to.length) { toast('List at least one address first.'); return; } ask('Send it to everyone listed?', `Starting with the next morning, it goes to ${E.to.join(' and ')}.`, 'Switch it on', () => setEmail({ on: true, trial: false })); }) : btn('Go back to trial', () => setEmail({ trial: true })))),
     panel('Backups in your Drive', 'The script keeps 30 daily copies, 12 monthly ones, and every December 31.', btn('Restore one of these', () => run(async () => { const r = await callWorker(w, 'restoreList'); dialog('Choose a backup', close => rows(r.list.map(f => h('li', { class: 'row' }, h('span', { class: 'l' }, f.name.replace(/^storehouse-|\.json$/g, '')), btn('Restore', () => { close(); ask('Restore this backup?', 'Everything in the household now is replaced, for everyone who shares it.', 'Restore', () => run(async () => { const c = await callWorker(w, 'restore', { name: f.name }); await restore(c.copy, db.secret('share') && db.secret('share').ready); }), true); }, 'small'))))); }), '', { disabled: busy })),
     panel('Disconnect', 'The script stays in your Google account until you delete it there.', btn('Disconnect', () => ask('Disconnect the script?', 'No more copies are sent to it. To stop its email too, turn off the daily email first and wait a minute.', 'Disconnect', () => db.save([{ id: 'set', set: { worker: null } }]), true)))]);

@@ -58,7 +58,7 @@ export function columns(months, { label, names, half }) {
   const tip = h('div', { class: 'tip', hidden: true }), glow = svg('rect', { y: T, height: H - T - B, width: step, fill: 'var(--track)', opacity: 0.6, visibility: 'hidden' }), last = months.length - 1;
   let cur = last;
   const show = i => { cur = i; glow.setAttribute('x', L + step * i); glow.setAttribute('visibility', 'visible'); tip.hidden = false; tip.textContent = say(months[i]); tip.style.left = Math.min(74, Math.max(26, mid(i) / W * 100)) + '%'; }, hide = () => { tip.hidden = true; glow.setAttribute('visibility', 'hidden'); };
-  const every = W < 500 ? 3 : months.length > 12 ? 2 : W < 560 ? 2 : 1;
+  const every = months.length < 7 ? 1 : W < 500 ? 3 : months.length > 12 ? 2 : W < 560 ? 2 : 1;
   const pic = svg('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', tabindex: 0, 'aria-label': `${label}. ${say(months[last])}. Use the arrow keys to read each month.` }, glow,
     ticks(0, hi).map(v => [svg('line', { x1: L, x2: W - R, y1: y(v), y2: y(v), stroke: v === 0 ? 'var(--edge)' : 'var(--line)' }), svg('text', { x: L - 8, y: y(v) + 4, 'text-anchor': 'end' }, short(v))]),
     months.map((m, i) => (two ? [col(mid(i) - bar - 1, m.a, fill[0]), col(mid(i) + 1, m.b, fill[1])] : col(mid(i) - bar / 2, m.a, fill[0]))),

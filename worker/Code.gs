@@ -8,7 +8,7 @@ core.household = (function () {
 const TYPES = { txn: 'txns', acct: 'accts', bal: 'bals', cat: 'cats', group: 'groups', plan: 'plans', rule: 'rules', flag: 'flags',
   person: 'people', bill: 'bills', goal: 'goals', pay: 'pays', hist: 'hists', note: 'notes', fmt: 'fmts', sub: 'subs' };
 const DEFAULTS = { household: 'My household', timezone: 'America/Chicago', fullMonth: true, tolerance: 10000, bigCredit: 50000, milestones: [], lockMinutes: 15,
-  email: { on: false, trial: true, hour: 6, to: [], summaryOnly: false, ai: true } };
+  email: { on: false, trial: true, hour: 6, to: [], summaryOnly: false, ai: true, recaps: true } };
 
 const byOrder = (a, b) => (a.order || 0) - (b.order || 0) || String(a.name || '').localeCompare(String(b.name || ''));
 
@@ -193,6 +193,8 @@ function monthBudget(cat, plan, today) {
   }
   return prorated(plan, monthStart(today), today, v => annualLine(cat, v));
 }
+const quarterStart = d => `${d.slice(0, 5)}${String(Math.floor((+d.slice(5, 7) - 1) / 3) * 3 + 1).padStart(2, '0')}-01`;
+const quarterBudget = (cat, plan, date) => prorated(plan, quarterStart(date), date, v => annualLine(cat, v));
 const yearBudget = (cat, plan, today) => prorated(plan, yearStart(today), today, v => annualLine(cat, v));
 
 // Unspent (or overspent) money a rollover category brings into this month, from earlier months of the same year.
@@ -208,15 +210,15 @@ function carried(h, cat, today) {
   return sum;
 }
 
-// Actual against budget. view is 'month' or 'year'; date is today, or the last day of an earlier month or year.
+// Actual against budget. view is 'month', 'quarter' or 'year'; date is today, or the last day of an earlier one.
 function budgetTable(h, view, date) {
-  const plan = planOf(h), from = view === 'month' ? monthStart(date) : yearStart(date);
+  const plan = planOf(h), [begin, budgetOf] = { month: [monthStart, monthBudget], quarter: [quarterStart, quarterBudget], year: [yearStart, yearBudget] }[view], from = begin(date);
   const net = netByCat(h.txns, from, date), groups = [], known = {};
   for (const g of h.groups.concat({ id: '', name: 'Other' })) {
     const cats = h.cats.filter(c => c.kind === 'expense' && (h.groups.some(x => x.id === c.group) ? c.group : '') === g.id).map(c => {
       known[c.id] = true;
       const carry = view === 'month' ? carried(h, c, date) : 0;
-      return { cat: c, spent: -(net[c.id] || 0), carry, budget: (view === 'month' ? monthBudget : yearBudget)(c, plan, date) + carry };
+      return { cat: c, spent: -(net[c.id] || 0), carry, budget: budgetOf(c, plan, date) + carry };
     }).filter(r => r.spent || r.budget || !r.cat.closed);
     if (cats.length) groups.push({ id: g.id, name: g.name, cats, spent: cats.reduce((s, r) => s + r.spent, 0), budget: cats.reduce((s, r) => s + r.budget, 0) });
   }
@@ -249,7 +251,7 @@ function suggestCommitted(h, catId, today) {
   if (hits.length >= Math.ceil(0.75 * n)) return { amount: round(median(hits.slice(-3))), basis: `Regular: charged in ${hits.length} of ${n} months, middle of the last three` };
   return { amount: round(spent.reduce((a, b) => a + b, 0) / n), basis: `Now and then: charged in ${hits.length} of ${n} months, total spread evenly` };
 }
-return { versionDays, versionOn, annualLine, monthBudget, yearBudget, carried, budgetTable, planCheck, suggestCommitted };
+return { versionDays, versionOn, annualLine, monthBudget, quarterStart, yearBudget, carried, budgetTable, planCheck, suggestCommitted };
 })();
 
 // js/core/balances.js
@@ -717,10 +719,101 @@ const monthsBack = (today, n) => Array.from({ length: n }, (_, i) => addMonths(t
 return { catLabel, cashAhead, buildReport, chartData, asOfMonth, asOfYear, monthsBack };
 })();
 
+// js/core/recap.js
+core.recap = (function () {
+  const { addDays, addMonths, dayNum, fullDate, longMonth, monthEnd, shortDate } = core.dates;
+  const { usd } = core.money;
+  const { partsOf } = core.ledger;
+  const { catName } = core.household;
+  const { budgetTable } = core.budget;
+  const { payee } = core.subs;
+  const { balances, netSeries } = core.balances;
+// Quarter and year reports: how a period went, once it is over. The page and the email both read this one object.
+// A period is named by its key: '2026-Q4' or '2026'.
+
+const NTH = ['1st', '2nd', '3rd', '4th'];
+const quarterKey = d => `${d.slice(0, 4)}-Q${Math.ceil(+d.slice(5, 7) / 3)}`;
+const isKey = k => /^\d{4}(-Q[1-4])?$/.test(String(k));
+function span(key) {
+  const y = key.slice(0, 4), q = +key.slice(6);
+  if (!q) return { key, year: true, from: y + '-01-01', to: y + '-12-31', name: y };
+  const from = `${y}-${String(q * 3 - 2).padStart(2, '0')}-01`;
+  return { key, year: false, from, to: monthEnd(addMonths(from, 2) + '-01'), name: `${NTH[q - 1]} quarter ${y}` };
+}
+// The same quarter or year, this many years earlier, and the quarter just before.
+const yearsBack = (key, n) => `${+key.slice(0, 4) - n}${key.slice(4)}`;
+const before = key => (key.length === 4 ? yearsBack(key, 1) : quarterKey(addDays(span(key).from, -1)));
+
+// Every period with something in it, newest first, years ahead of their quarters.
+function periods(h, today) {
+  const first = h.txns.length ? h.txns[0].date : today, out = [];
+  for (let y = +today.slice(0, 4); y >= +first.slice(0, 4); y--) {
+    out.push(span(String(y)));
+    for (let q = 4; q; q--) { const s = span(`${y}-Q${q}`); if (s.from <= today && s.to >= first) out.push(s); }
+  }
+  return out;
+}
+
+// Reports that are ready to read on this day. A period's last purchases arrive with the next imports, so its report waits
+// until transactions from after it are in, or ten days at most. After fifteen it is old news.
+function due(h, today) {
+  const first = h.txns.length ? h.txns[0].date : '', ended = span(quarterKey(addDays(span(quarterKey(today)).from, -1))), age = dayNum(today) - dayNum(ended.to);
+  if (!first || first > ended.to || age > 15 || age < 10 && !h.txns.some(t => t.date > ended.to && t.date <= today)) return [];
+  return ended.key.endsWith('Q4') ? [ended.key.slice(0, 4), ended.key] : [ended.key];
+}
+
+function totals(h, from, to) {
+  const months = [], at = {}, cats = {}; let got = 0, spent = 0;
+  for (let m = from.slice(0, 7); m <= to.slice(0, 7); m = addMonths(m, 1)) months.push(at[m] = { month: m, name: longMonth(m), got: 0, spent: 0 });
+  for (const t of h.txns) {
+    if (t.date < from || t.date > to) continue;
+    for (const p of partsOf(t)) {
+      const c = h.cat[p.cat], kind = c ? c.kind : p.amt > 0 ? 'income' : 'expense', m = at[t.date.slice(0, 7)];
+      if (kind === 'transfer') continue;
+      if (kind === 'income') { got += p.amt; m.got += p.amt; } else { spent -= p.amt; m.spent -= p.amt; const k = c ? c.id : ''; cats[k] = (cats[k] || 0) - p.amt; }
+    }
+  }
+  return { got, spent, kept: got - spent, months, cats };
+}
+
+function buildRecap(h, key, today, opts = {}) {
+  const s = span(key), soFar = s.to > today, to = soFar ? today : s.to, now = totals(h, s.from, to), first = h.txns.length ? h.txns[0].date : today, last = h.txns.length ? h.txns[h.txns.length - 1].date : '';
+  // An unfinished period is compared with the same number of days of the earlier one.
+  const compare = k => { const p = span(k), end = soFar ? addDays(p.from, dayNum(to) - dayNum(s.from)) : p.to, stop = end < p.to ? end : p.to; return first <= p.from ? { ...totals(h, p.from, stop), name: p.name + (soFar ? ' by this point' : '') } : null; };
+  const was = compare(before(key)), ago = s.year ? null : compare(yearsBack(key, 1)), base = ago || was;
+  const table = budgetTable(h, s.year ? 'year' : 'quarter', to), start = h.plans.length ? h.plans[0].start : '', planned = !!table.budget;
+  const sum = (cats, ids) => ids.reduce((n, id) => n + (cats[id] || 0), 0);
+  const groups = table.groups.map(g => ({ name: g.name, spent: g.spent, budget: g.budget, was: base ? sum(base.cats, h.cats.filter(c => c.kind === 'expense' && (h.groups.some(x => x.id === c.group) ? c.group : '') === g.id).map(c => c.id)) : null,
+    cats: g.cats.filter(c => c.spent || c.budget).map(c => ({ name: c.cat.name, spent: c.spent, budget: c.budget })).sort((a, b) => b.spent - a.spent) })).filter(g => g.spent || g.budget).concat(now.cats[''] ? [{ name: 'No category yet', spent: now.cats[''], budget: 0, was: base ? base.cats[''] || 0 : null, cats: [] }] : []).sort((a, b) => b.spent - a.spent);
+  const moved = base ? [...new Set([...Object.keys(now.cats), ...Object.keys(base.cats)])].filter(Boolean).map(id => ({ name: catName(h, id), now: now.cats[id] || 0, was: base.cats[id] || 0 })).filter(c => Math.abs(c.now - c.was) >= 2500).sort((a, b) => Math.abs(b.now - b.was) - Math.abs(a.now - a.was)).slice(0, 6) : [];
+  const paid = t => partsOf(t).reduce((n, p) => { const c = h.cat[p.cat]; return (c ? c.kind === 'expense' : p.amt < 0) ? n - p.amt : n; }, 0);
+  // A shop or bill paid three times or more is routine. What stands out in a quarter or a year is the rest.
+  const mine = h.txns.filter(t => t.date >= s.from && t.date <= to), often = {}; mine.forEach(t => { const k = payee(t.desc); often[k] = (often[k] || 0) + 1; });
+  const big = mine.filter(t => often[payee(t.desc)] < 3).map(t => ({ date: shortDate(t.date), desc: t.desc, cat: [...new Set(partsOf(t).map(p => catName(h, p.cat)))].join(', '), amt: paid(t) })).filter(t => t.amt > 0).sort((a, b) => b.amt - a.amt).slice(0, 8);
+  const net = netSeries(h, balances(h), addDays(s.from, -1), to), a = net[0], z = net[net.length - 1];
+  const notes = [];
+  if (first > s.from) notes.push(`Storehouse has transactions from ${fullDate(first)} on, so this leaves out what came before.`);
+  if (planned && start > s.from) notes.push(`Your plan begins on ${fullDate(start)}, so spending before then has nothing planned against it.`);
+  if (last && last < to && dayNum(to) - dayNum(last) >= 5) notes.push(`The newest transaction is from ${fullDate(last)}. Anything after that is not counted yet.`);
+  if (now.cats['']) notes.push(`${usd(Math.abs(now.cats['']), true)} has no category yet. Sort it under Review and this report updates.`);
+  const title = soFar ? `${s.name} so far` : s.name;
+  return { key, year: s.year, name: s.name, title, soFar, when: `${fullDate(s.from)} to ${fullDate(to)}`, household: h.set.household, url: opts.url || '', summaryOnly: !!h.set.email.summaryOnly,
+    subject: `Storehouse: your ${s.name} report`, empty: !now.got && !now.spent,
+    lead: now.kept >= 0 ? `${usd(now.kept, true)} kept` : `${usd(-now.kept, true)} more spent than came in`,
+    got: now.got, spent: now.spent, kept: now.kept, rate: now.got > 0 && now.kept >= 0 ? Math.round(100 * now.kept / now.got) : null, months: now.months,
+    past: [was, ago].filter(Boolean).map(p => ({ name: p.name, got: p.got, spent: p.spent, kept: p.kept })), base: base ? base.name : '',
+    plan: planned ? { budget: table.budget, gap: table.spent - table.budget } : null, groups, moved, big, net: a && z.date > a.date ? { from: a.net, to: z.net, since: fullDate(a.date) } : null, notes };
+}
+// "up $40", "down $12" or "the same", for one figure beside an earlier one.
+const versus = (now, was) => (Math.abs(now - was) < 50 ? 'about the same' : `${now > was ? 'up' : 'down'} ${usd(Math.abs(now - was), true)}`);
+return { quarterKey, isKey, span, periods, due, buildRecap, versus };
+})();
+
 // js/core/email.js
 core.email = (function () {
   const { usd } = core.money;
-// The daily report email: report object in, { subject, html, text } out.
+  const { versus } = core.recap;
+// The daily email, and the quarter and year ones: report object in, { subject, html, text } out.
 // Runs unchanged in the app (preview) and in the Apps Script worker (sending).
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -740,6 +833,10 @@ const bar = (spent, budget) => {
 };
 const n = (k, one, many) => `${k} ${k === 1 ? one : many}`;
 const cap = (list, max, render, more) => list.slice(0, max).map(render).join('') + (list.length > max ? row2(`<span class="sf" style="color:${C.soft}">${list.length - max} more in Storehouse</span>`, '') : '');
+
+const page = ({ subject, pre, head, sections: s, foot, url }) => `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><meta name="supported-color-schemes" content="light dark"><title>${esc(subject)}</title><style>@media (prefers-color-scheme:dark){.pg{background:#101613!important}.cd{background:#1a231e!important;border-top-color:#101613!important}.tx,.cd div,.ln{color:#e8efea!important}.sf,.cd .sf{color:#a5b5ac!important}.ln{border-top-color:#2e3a33!important}.bd{color:#ff9a90!important}.lk{color:#7fd3a6!important}}</style></head><body class="pg" style="margin:0;padding:0;background:${C.page}"><div style="display:none;max-height:0;overflow:hidden">${esc(pre)}</div><table role="presentation" class="pg" width="100%" cellpadding="0" cellspacing="0" style="background:${C.page}"><tr><td align="center" style="padding:0"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px">${head}${s.join('')}<tr><td style="padding:18px 20px 28px">${p(esc(foot) + `<br><a href="${esc(url)}" style="color:${C.deep}" class="lk">Open Storehouse</a>`, `font-size:13px;color:${C.soft}`).replace('<div', '<div class="sf"')}</td></tr></table></td></tr></table></body></html>`;
+const banner = (small, lead, note) => `<tr><td style="background:${C.deep};padding:20px"><div style="${F}font-size:14px;color:#d5e8dc">${esc(small)}</div><h1 style="${F}margin:6px 0 0;font-size:26px;line-height:1.25;font-weight:700;color:#ffffff">${esc(lead)}</h1>${note ? `<div style="${F}font-size:15px;line-height:1.45;color:#ffffff;padding-top:8px">${esc(note)}</div>` : ''}</td></tr>`;
+const figures = cells => `<tr><td class="cd" style="background:${C.card};padding:18px 14px 18px 20px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>${cells}</tr></table></td></tr>`;
 
 function renderEmail(r) {
   const left = r.month.budget - r.month.spent, over = left < 0;
@@ -768,14 +865,38 @@ function renderEmail(r) {
   }
   const behind = r.asOf.behind ? `The newest transaction is from ${r.asOf.txns}. Anything spent since then is not counted yet.` : '';
   const pre = r.summaryOnly ? 'Your Storehouse report is ready.' : `${lead} Checking ${usd(r.checking.now, true)}. ${n(r.review.length, 'item needs', 'items need')} a look.`;
-  const head = `<tr><td style="background:${C.deep};padding:20px"><div style="${F}font-size:14px;color:#d5e8dc">${esc(r.household)}, ${esc(r.date)}</div><h1 style="${F}margin:6px 0 0;font-size:26px;line-height:1.25;font-weight:700;color:#ffffff">${esc(lead)}</h1>${behind ? `<div style="${F}font-size:15px;line-height:1.45;color:#ffffff;padding-top:8px">${esc(behind)}</div>` : ''}</td></tr>`
-    + (r.summaryOnly ? '' : `<tr><td class="cd" style="background:${C.card};padding:18px 14px 18px 20px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>${figure('This month', usd(r.month.spent, true), r.month.budget ? `of ${usd(r.month.budget, true)} planned` : 'No plan yet', '33%')}${figure('Checking', usd(r.checking.now, true), `28-day average ${usd(r.checking.avg, true)}`, '32%')}${figure('Net worth', usd(r.net.now, true), esc(netNote), '35%')}</tr></table></td></tr>`);
+  const head = banner(`${r.household}, ${r.date}`, lead, behind)
+    + (r.summaryOnly ? '' : figures(`${figure('This month', usd(r.month.spent, true), r.month.budget ? `of ${usd(r.month.budget, true)} planned` : 'No plan yet', '33%')}${figure('Checking', usd(r.checking.now, true), `28-day average ${usd(r.checking.avg, true)}`, '32%')}${figure('Net worth', usd(r.net.now, true), esc(netNote), '35%')}`));
   const foot = `Figures use transactions through ${r.asOf.txns} and balances entered by ${r.asOf.balances}.`;
-  const html = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><meta name="supported-color-schemes" content="light dark"><title>${esc(r.subject)}</title><style>@media (prefers-color-scheme:dark){.pg{background:#101613!important}.cd{background:#1a231e!important;border-top-color:#101613!important}.tx,.cd div,.ln{color:#e8efea!important}.sf,.cd .sf{color:#a5b5ac!important}.ln{border-top-color:#2e3a33!important}.bd{color:#ff9a90!important}.lk{color:#7fd3a6!important}}</style></head><body class="pg" style="margin:0;padding:0;background:${C.page}"><div style="display:none;max-height:0;overflow:hidden">${esc(pre)}</div><table role="presentation" class="pg" width="100%" cellpadding="0" cellspacing="0" style="background:${C.page}"><tr><td align="center" style="padding:0"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px">${head}${s.join('')}<tr><td style="padding:18px 20px 28px">${p(esc(foot) + `<br><a href="${esc(r.url)}" style="color:${C.deep}" class="lk">Open Storehouse</a>`, `font-size:13px;color:${C.soft}`).replace('<div', '<div class="sf"')}</td></tr></table></td></tr></table></body></html>`;
+  const html = page({ subject: r.subject, pre, head, sections: s, foot, url: r.url });
   const figs = r.summaryOnly ? [] : [`This month: ${usd(r.month.spent, true)} of ${usd(r.month.budget, true)} planned`, `Checking: ${usd(r.checking.now)} (28-day average ${usd(r.checking.avg)})`, `Net worth: ${usd(r.net.now, true)}. ${netNote}`];
   return { subject: r.subject, html, text: [`${r.household}, ${r.date}`, lead, ...(behind ? [behind] : []), '', ...figs, '', ...t, foot, r.url].join('\n') };
 }
-return { renderEmail };
+
+const planWords = g => [g.budget > 0 ? `${usd(Math.abs(g.spent - g.budget), true)} ${g.spent > g.budget ? 'over' : 'under'} ${usd(g.budget, true)} planned` : 'Nothing planned', g.was === null ? '' : `${usd(g.was, true)} before`].filter(Boolean).join('. ') + '.';
+
+// The quarter or year report as an email. The whole report is in Storehouse, so the email keeps to what matters most.
+function renderRecap(r) {
+  const s = [], t = [], link = `${r.url}#/recap?p=${r.key}`, lead = `${r.lead} in ${r.year ? r.name : `the ${r.name}`}`;
+  const add = (title, html, lines, note) => { s.push(section(title, html, note && esc(note))); t.push(title.toUpperCase() + (note ? '\n' + note : ''), ...lines, ''); };
+  const whole = button('Open the full report', link);
+  if (r.summaryOnly) add('Your report is ready', whole, []);
+  else {
+    if (r.notes.length) add('Before you read on', r.notes.map(x => p(esc(x), 'padding-bottom:6px')).join(''), r.notes);
+    if (r.past.length) add('Compared with before', table(r.past.map(x => row2(esc(x.name), usd(x.spent, true), esc(`${usd(x.got, true)} in, ${usd(Math.abs(x.kept), true)} ${x.kept >= 0 ? 'kept' : 'overspent'}. Spending is ${versus(r.spent, x.spent)}.`))).join('')), r.past.map(x => `${x.name}: ${usd(x.spent, true)} spent, ${usd(x.got, true)} in`));
+    add('Month by month', table(r.months.map(m => row2(esc(m.name), usd(m.spent, true), esc(`${usd(m.got, true)} in, ${usd(Math.abs(m.got - m.spent), true)} ${m.got >= m.spent ? 'kept' : 'overspent'}`))).join('')), r.months.map(m => `${m.name}: ${usd(m.spent, true)} spent, ${usd(m.got, true)} in`), 'What was spent, with what came in beneath it.');
+    add(r.plan ? `${usd(Math.abs(r.plan.gap), true)} ${r.plan.gap > 0 ? 'over' : 'under'} plan` : 'Where it went', r.groups.slice(0, 15).map(g => `<div style="padding:8px 0 4px">${table(`<tr><td class="tx" style="${F}font-size:15px;font-weight:600;color:${C.ink}">${esc(g.name)}</td><td align="right" class="tx" style="${F}font-size:15px;font-weight:700;color:${C.ink};white-space:nowrap">${usd(g.spent, true)}</td></tr>`)}${g.budget > 0 ? bar(Math.max(0, g.spent), g.budget) : ''}<div class="sf" style="${F}font-size:13px;color:${C.soft}">${esc(planWords(g))}</div></div>`).join('') + whole,
+      r.groups.slice(0, 15).map(g => `${g.name}: ${usd(g.spent, true)}. ${planWords(g)}`));
+    if (r.moved.length) add('What changed most', table(r.moved.map(c => row2(esc(c.name), usd(c.now, true), esc(`${usd(c.was, true)} before, so ${versus(c.now, c.was)}`))).join('')), r.moved.map(c => `${c.name}: ${usd(c.now, true)}, was ${usd(c.was, true)}`), `Against ${r.base}.`);
+    if (r.big.length) add('Largest one-time purchases', table(r.big.map(x => row2(esc(x.desc), usd(x.amt), esc(`${x.date}, ${x.cat}`))).join('')), r.big.map(x => `${x.date}  ${x.desc}  ${usd(x.amt)}`));
+  }
+  const net = r.net ? `${versus(r.net.to, r.net.from)} since ${r.net.since}` : '';
+  const head = banner(`${r.household}, ${r.when}`, lead, '') + (r.summaryOnly ? '' : figures(`${figure('Came in', usd(r.got, true), r.rate === null ? '' : `${r.rate}% kept`, '33%')}${figure('Spent', usd(r.spent, true), r.plan ? `of ${usd(r.plan.budget, true)} planned` : '', '33%')}${r.net ? figure('Net worth', usd(r.net.to, true), esc(net), '34%') : ''}`));
+  const foot = 'Transfers and card payments are left out. If you sort or add transactions later, the report in Storehouse updates.';
+  return { subject: r.subject, html: page({ subject: r.subject, pre: r.summaryOnly ? 'Your report is ready.' : `${usd(r.got, true)} came in and ${usd(r.spent, true)} went out.`, head, sections: s, foot, url: link }),
+    text: [`${r.household}, ${r.when}`, lead, '', ...(r.summaryOnly ? [] : [`Came in: ${usd(r.got, true)}`, `Spent: ${usd(r.spent, true)}${r.plan ? ` of ${usd(r.plan.budget, true)} planned` : ''}`, ...(r.net ? [`Net worth: ${usd(r.net.to, true)}, ${net}`] : []), '']), ...t, foot, link].join('\n') };
+}
+return { renderEmail, planWords, renderRecap };
 })();
 
 // js/core/facts.js
@@ -933,6 +1054,10 @@ var ACTIONS = {
   save: function (q) { return locked(function () { return save(q.copy); }); },
   preview: function () { var r = make({ ai: false, charts: 'inline' }); return { html: r.mail.html }; },
   sendTest: function () { var r = make({ ai: true, charts: 'attached' }); send(r, [owner()], 'Test: '); return { to: owner() }; },
+  recap: function (q) {
+    if (!core.recap.isKey(q.key)) throw new Error('That is not a quarter or a year.');
+    var c = load(); mailRecap(c.h, q.key, todayIn(c), [owner()], ''); return { to: owner() };
+  },
   summary: function () { var c = load(), day = todayIn(c), a = summary(c.h, day, { open: [], done: [] }, c.at); if (a.problem) throw new Error(a.problem); return { summary: a.ai.summary, actions: a.ai.actions }; },
   restoreList: function () { return { list: names().filter(core.backups.backupDay).sort().reverse().map(function (n) { return { name: n }; }) }; },
   restore: function (q) {
@@ -980,20 +1105,32 @@ function schedule(set) {
 }
 function daily() {
   locked(function () {
-    var c, day, p = props();
+    var c, day, to, trial, p = props();
     try {
       c = load(); day = todayIn(c);
       if (!c.h.set.email.on || p.getProperty('LAST_SENT') === day) return;
-      var trial = c.h.set.email.trial !== false, to = trial ? [owner()] : c.h.set.email.to || [];
+      trial = c.h.set.email.trial !== false; to = trial ? [owner()] : c.h.set.email.to || [];
       if (!to.length) throw new Error('No address is listed under Morning email.');
       var r = make({ ai: true, charts: 'attached', tasks: !trial });
       send(r, to, trial ? 'Trial: ' : ''); p.setProperty('LAST_SENT', day);
-    } catch (err) {
-      // Only the reason goes out, and only to the owner.
-      MailApp.sendEmail({ to: owner(), subject: 'Storehouse could not send this morning\'s report', body: plainError(err) + '\n\nYour household\'s data is not affected. Open Storehouse, then Settings, then Morning email to try a test.\n' + APP_URL });
-    }
+    } catch (err) { return trouble('this morning\'s report', err); }
+    try { recaps(c.h, day, to, trial); } catch (err) { trouble('your quarter or year report', err); }
   });
 }
+
+// Only the reason goes out, and only to the owner.
+function trouble(what, err) { MailApp.sendEmail({ to: owner(), subject: 'Storehouse could not send ' + what, body: plainError(err) + '\n\nYour household\'s data is not affected. Open Storehouse, then Settings, then Morning email to try a test.\n' + APP_URL }); }
+
+// When a quarter or a year is over, its report goes out once. A trial copy to the owner does not use up everyone's.
+function recaps(h, day, to, trial) {
+  if (h.set.email.recaps === false) return;
+  var p = props(), sent = JSON.parse(p.getProperty('RECAPS_SENT') || '[]');
+  core.recap.due(h, day).forEach(function (key) {
+    var mark = (trial ? 'trial ' : '') + key; if (sent.indexOf(mark) >= 0) return;
+    mailRecap(h, key, day, to, trial ? 'Trial: ' : ''); sent.push(mark); p.setProperty('RECAPS_SENT', JSON.stringify(sent.slice(-12)));
+  });
+}
+function mailRecap(h, key, day, to, before) { send({ mail: core.email.renderRecap(core.recap.buildRecap(h, key, day, { url: APP_URL })), pics: {} }, to, before); }
 
 // Builds the report. how: { ai, charts: 'inline' for a page or 'attached' for mail, tasks }
 function make(how) {

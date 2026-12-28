@@ -81,6 +81,9 @@ export const HELP = {
     list: 'Copy these from the pay stub: a name, a space, then the amount. Taxes, health insurance and retirement all go here. Together they should explain the gap between gross and take-home.'
   },
   note: { text: 'Write it as you would tell a friend, like "We are paying for braces until May". It is sent to Claude only when a summary is written. Leave out account numbers.' },
+  recap: {
+    period: 'Pick a quarter (three months) or a whole year. One that is still going is marked "so far", and is compared with the same number of days of the earlier one.'
+  },
   report: {
     rows: 'What each line of the report stands for. Choose Category to see where money went, or a different choice to split it another way.',
     cols: 'Splits the figures sideways, for example one column for each month. Total only keeps it to a single figure on each line.',
@@ -90,7 +93,8 @@ export const HELP = {
     url: 'Google shows this after you choose Deploy in Apps Script. It is long, starts with https://script.google.com and ends with /exec.',
     pass: 'The script made this up when you ran setup. It is in the log at the bottom of the Apps Script page. It is a different one from the passphrase that opens Storehouse.',
     to: 'Everyone who should get the email. During the trial it still goes only to you, so it is safe to fill this in early.',
-    ai: 'A few sentences from Claude at the top of the email about what matters. It costs a cent or two each day, on your own Claude key.'
+    ai: 'A few sentences from Claude at the top of the email about what matters. It costs a cent or two each day, on your own Claude key.',
+    recaps: 'A second email a few days after a quarter or a year ends, once your imports reach past its last day. It waits ten days at most. During the trial it goes only to you.'
   },
   start: {
     household: 'The name at the top of the page, like "The Harper household". Only you see it, and you can change it at any time.',

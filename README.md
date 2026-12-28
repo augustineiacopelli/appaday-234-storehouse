@@ -26,6 +26,7 @@ Storehouse is Day 234 of [AppADay](https://augustineiacopelli.github.io/appaday/
 - **Finds subscriptions** in your own transactions, on your device: what they add up to, price rises, one company charging twice, and a charge after you cancelled. It shows you how to cancel but cannot do it for you.
 - **Draws the picture** on one Charts page: this month against last month, money in and out, where it went, net worth, and checking for the next six weeks.
 - **Fits you.** Choose which cards show on Home and Charts and where, pick a theme or your own color, and set light or dark. Each device keeps its own look.
+- **Looks back** with a report for every quarter and year, on screen, on paper or by email.
 - **Answers questions** with reports by category, person, account or month, to print or save.
 - **Splits** one purchase across several categories.
 - **Prints** a personal financial statement. Social Security numbers are typed at the moment of printing and never saved, sent or synced.
@@ -152,6 +153,8 @@ A small script in your own Google account sends the report each morning, even if
 3. **Deploy it.** Choose Deploy, New deployment, Web app. Set Execute as to **Me** and Who has access to **Anyone**. The passphrase is what keeps others out. Copy the link.
 4. **Connect.** Paste the link and the passphrase into Storehouse. The first backup is saved right away.
 5. **For the AI summary**, open the script's Project settings and add a script property named `ANTHROPIC_API_KEY`.
+
+**Quarter and year reports.** When a quarter or a year is over, a second email says how it went: what came in, what was spent against the plan, what changed most, the largest one-time purchases and net worth. It waits until your imports reach past the last day, ten days at most. In January you get two, one for the 4th quarter and one for the year. Each goes out once. Turn it off under **Settings, Morning email**, or open any quarter or year yourself under **Reports**.
 
 **It starts in trial.** Until you choose **Switch to daily email for everyone**, the report goes only to the Google account that owns the script, whoever is listed.
 

@@ -33,6 +33,10 @@ var ACTIONS = {
   save: function (q) { return locked(function () { return save(q.copy); }); },
   preview: function () { var r = make({ ai: false, charts: 'inline' }); return { html: r.mail.html }; },
   sendTest: function () { var r = make({ ai: true, charts: 'attached' }); send(r, [owner()], 'Test: '); return { to: owner() }; },
+  recap: function (q) {
+    if (!core.recap.isKey(q.key)) throw new Error('That is not a quarter or a year.');
+    var c = load(); mailRecap(c.h, q.key, todayIn(c), [owner()], ''); return { to: owner() };
+  },
   summary: function () { var c = load(), day = todayIn(c), a = summary(c.h, day, { open: [], done: [] }, c.at); if (a.problem) throw new Error(a.problem); return { summary: a.ai.summary, actions: a.ai.actions }; },
   restoreList: function () { return { list: names().filter(core.backups.backupDay).sort().reverse().map(function (n) { return { name: n }; }) }; },
   restore: function (q) {
@@ -80,20 +84,32 @@ function schedule(set) {
 }
 function daily() {
   locked(function () {
-    var c, day, p = props();
+    var c, day, to, trial, p = props();
     try {
       c = load(); day = todayIn(c);
       if (!c.h.set.email.on || p.getProperty('LAST_SENT') === day) return;
-      var trial = c.h.set.email.trial !== false, to = trial ? [owner()] : c.h.set.email.to || [];
+      trial = c.h.set.email.trial !== false; to = trial ? [owner()] : c.h.set.email.to || [];
       if (!to.length) throw new Error('No address is listed under Morning email.');
       var r = make({ ai: true, charts: 'attached', tasks: !trial });
       send(r, to, trial ? 'Trial: ' : ''); p.setProperty('LAST_SENT', day);
-    } catch (err) {
-      // Only the reason goes out, and only to the owner.
-      MailApp.sendEmail({ to: owner(), subject: 'Storehouse could not send this morning\'s report', body: plainError(err) + '\n\nYour household\'s data is not affected. Open Storehouse, then Settings, then Morning email to try a test.\n' + APP_URL });
-    }
+    } catch (err) { return trouble('this morning\'s report', err); }
+    try { recaps(c.h, day, to, trial); } catch (err) { trouble('your quarter or year report', err); }
   });
 }
+
+// Only the reason goes out, and only to the owner.
+function trouble(what, err) { MailApp.sendEmail({ to: owner(), subject: 'Storehouse could not send ' + what, body: plainError(err) + '\n\nYour household\'s data is not affected. Open Storehouse, then Settings, then Morning email to try a test.\n' + APP_URL }); }
+
+// When a quarter or a year is over, its report goes out once. A trial copy to the owner does not use up everyone's.
+function recaps(h, day, to, trial) {
+  if (h.set.email.recaps === false) return;
+  var p = props(), sent = JSON.parse(p.getProperty('RECAPS_SENT') || '[]');
+  core.recap.due(h, day).forEach(function (key) {
+    var mark = (trial ? 'trial ' : '') + key; if (sent.indexOf(mark) >= 0) return;
+    mailRecap(h, key, day, to, trial ? 'Trial: ' : ''); sent.push(mark); p.setProperty('RECAPS_SENT', JSON.stringify(sent.slice(-12)));
+  });
+}
+function mailRecap(h, key, day, to, before) { send({ mail: core.email.renderRecap(core.recap.buildRecap(h, key, day, { url: APP_URL })), pics: {} }, to, before); }
 
 // Builds the report. how: { ai, charts: 'inline' for a page or 'attached' for mail, tasks }
 function make(how) {

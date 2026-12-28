@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { SCHEMA } from '../js/data/schema.js';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..'), core = path.join(root, 'js/core');
-const NEEDED = ['household', 'report', 'email', 'facts', 'tasks', 'backups'], done = new Set(), out = [];
+const NEEDED = ['household', 'report', 'recap', 'email', 'facts', 'tasks', 'backups'], done = new Set(), out = [];
 function add(name) {
   if (done.has(name)) return;
   done.add(name);

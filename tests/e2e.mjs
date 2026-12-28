@@ -166,7 +166,7 @@ await t('a household already on the device is never written over from a sample l
 
 // ---------- the tour and every screen on the sample ----------
 await part('sample', async () => {
-const SCREENS = 'home charts activity budget plan accounts balances more review rules flags bills subs goals debt reports payroll notes statement settings people categories sharing email backup setup import movein compare'.split(' ');
+const SCREENS = 'home charts activity budget plan accounts balances more review rules flags bills subs goals debt reports recap payroll notes statement settings people categories sharing email backup setup import movein compare'.split(' ');
 const sweep = async (width, scheme) => {
   const q = await open({ width, scheme, url: '?sample=1' });
   for (const r of SCREENS) {
@@ -206,6 +206,12 @@ await t('subscriptions: findings, marking one cancelled, moving one, and the cha
   await q.locator('main li').filter({ hasText: '2 separate charges' }).getByRole('button', { name: 'fine' }).click(); await q.waitForTimeout(150); ok((await main(q)).includes('3 worth checking'));
   await q.locator('main button.row').filter({ hasText: 'Home Team' }).click(); await q.locator('dialog').getByRole('button', { name: 'Not a subscription' }).click(); await q.waitForTimeout(150); ok((await main(q)).includes('2 worth checking'));
   await go(q, 'charts'); eq(await q.locator('main .chart svg').count(), 5); for (const c of await q.locator('main .chart').all()) { await c.locator('svg').focus(); await q.keyboard.press('ArrowLeft'); ok(/\$/.test(await c.locator('.tip').innerText())); } await q.context().close();
+});
+await t('quarter and year reports: pick one, open a group, see it as an email', async () => {
+  const q = await open({ width: 1366, url: '?sample=1' }); await go(q, 'reports'); await q.getByRole('link', { name: 'Quarter report' }).click(); await q.waitForSelector('text=Month by month'); const pick = q.getByLabel('Quarter or year', { exact: true }), keys = await pick.locator('option').evaluateAll(l => l.map(o => o.value)), done = keys.filter(k => k.includes('Q'))[1];
+  await pick.selectOption(done); await q.waitForFunction(k => location.hash.endsWith(k), done); await q.waitForTimeout(100); let s = await main(q); for (const w of ['Came in', 'Compared with before', 'What changed most', 'Largest one-time purchases', 'Spending against the plan']) ok(s.includes(w), w);
+  for (const [w, k] of [[1366, done], [375, keys[0]]]) { await q.setViewportSize({ width: w, height: 860 }); await q.evaluate(k => { location.hash = '#/recap?p=' + k; }, k); await q.waitForTimeout(900); if (process.env.SHOTS) await q.screenshot({ path: `${process.env.SHOTS}/recap${w}.png`, fullPage: true }); }
+  await q.locator('main details').last().locator('summary').click(); await tap(q, 'See it as an email'); const f = q.frameLocator('dialog iframe'); ok((await f.locator('body').innerText()).includes('Largest one-time purchases')); if (process.env.SHOTS) { const html = await q.locator('dialog iframe').getAttribute('srcdoc'); (await import('node:fs')).writeFileSync(process.env.SHOTS + '/recap.html', html); } await q.context().close();
 });
 await t('at a laptop: drop a file, sort by typing, jump with keys, one line for each transaction', async () => {
   const q = await open({ width: 1366, url: '?sample=1' }), drop = (name, body) => q.evaluate(([n, b]) => { const d = new DataTransfer(); d.items.add(new File([b], n)); document.body.dispatchEvent(new DragEvent('drop', { dataTransfer: d, bubbles: true, cancelable: true })); }, [name, body]);

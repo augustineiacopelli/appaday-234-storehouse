@@ -31,6 +31,8 @@ export function monthBudget(cat, plan, today) {
   }
   return prorated(plan, monthStart(today), today, v => annualLine(cat, v));
 }
+export const quarterStart = d => `${d.slice(0, 5)}${String(Math.floor((+d.slice(5, 7) - 1) / 3) * 3 + 1).padStart(2, '0')}-01`;
+const quarterBudget = (cat, plan, date) => prorated(plan, quarterStart(date), date, v => annualLine(cat, v));
 export const yearBudget = (cat, plan, today) => prorated(plan, yearStart(today), today, v => annualLine(cat, v));
 
 // Unspent (or overspent) money a rollover category brings into this month, from earlier months of the same year.
@@ -46,15 +48,15 @@ export function carried(h, cat, today) {
   return sum;
 }
 
-// Actual against budget. view is 'month' or 'year'; date is today, or the last day of an earlier month or year.
+// Actual against budget. view is 'month', 'quarter' or 'year'; date is today, or the last day of an earlier one.
 export function budgetTable(h, view, date) {
-  const plan = planOf(h), from = view === 'month' ? monthStart(date) : yearStart(date);
+  const plan = planOf(h), [begin, budgetOf] = { month: [monthStart, monthBudget], quarter: [quarterStart, quarterBudget], year: [yearStart, yearBudget] }[view], from = begin(date);
   const net = netByCat(h.txns, from, date), groups = [], known = {};
   for (const g of h.groups.concat({ id: '', name: 'Other' })) {
     const cats = h.cats.filter(c => c.kind === 'expense' && (h.groups.some(x => x.id === c.group) ? c.group : '') === g.id).map(c => {
       known[c.id] = true;
       const carry = view === 'month' ? carried(h, c, date) : 0;
-      return { cat: c, spent: -(net[c.id] || 0), carry, budget: (view === 'month' ? monthBudget : yearBudget)(c, plan, date) + carry };
+      return { cat: c, spent: -(net[c.id] || 0), carry, budget: budgetOf(c, plan, date) + carry };
     }).filter(r => r.spent || r.budget || !r.cat.closed);
     if (cats.length) groups.push({ id: g.id, name: g.name, cats, spent: cats.reduce((s, r) => s + r.spent, 0), budget: cats.reduce((s, r) => s + r.budget, 0) });
   }
