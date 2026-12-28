@@ -11,6 +11,8 @@ import { scanRows } from '../core/scan.js';
 import { openWorkbook } from '../core/xlsx.js';
 import { readPictures } from '../ai.js';
 import { usd } from '../core/money.js';
+import { balances } from '../core/balances.js';
+import { fills, holes } from '../core/holes.js';
 import { addDays, fullDate, shortDate } from '../core/dates.js';
 import { catName } from '../core/household.js';
 
@@ -53,7 +55,7 @@ function likely(p) {
   if (yes.length === 1) return yes[0];
   return used.length === 1 && fits[used[0]].fit !== 'no' && (!yes.length || yes.includes(used[0])) ? used[0] : '';
 }
-function choose(p, id) { p.acct = id; const x = layoutFor(p, id); p.fmt = x.fmt; if (p.edit || p.table && !p.known) { if (!p.edit) p.map.sign = guessSign(p.table.rows, p.map.columns, !!(db.h.acct[id] && db.h.acct[id].owed)); } else if (p.table) p.map = x.map; }
+function choose(p, id) { p.acct = id; p.says = null; const x = layoutFor(p, id); p.fmt = x.fmt; if (p.edit || p.table && !p.known) { if (!p.edit) p.map.sign = guessSign(p.table.rows, p.map.columns, !!(db.h.acct[id] && db.h.acct[id].owed)); } else if (p.table) p.map = x.map; }
 function start(name, parts, acct) {
   view.pics = null;
   view.imp = { name, parts: parts.map(raw => {
@@ -176,8 +178,9 @@ function review(s) {
   got.rows.forEach(r => { if (r.was) r.k = txnKey({ ...r.was, acct: p.acct }); });
   const seq = H.txns.reduce((n, t) => Math.max(n, t.seq || 0), 0), plan = planImport({ rows: got.rows.filter(r => !r.skip && (r.pending || has(r))), acct: p.acct, existing: all, rules: H.rules, cats: H.cats, seq, owed, loose });
   // Older rows are matched like the rest, so only ones that are truly new count as left out. A row corrected or kept by hand stays.
-  const reach = importFrom(Number(H.set.importDays), today(), H.txns.filter(t => t.acct === p.acct)), usual = reach && addDays(today(), -H.set.importDays), old = r => !p.older && !!reach && !!r.date && r.date < reach && !r.was && !r.keep;
+  const reach = importFrom(Number(H.set.importDays), today(), H.txns.filter(t => t.acct === p.acct)), usual = reach && addDays(today(), -H.set.importDays), mineNow = H.txns.filter(t => t.acct === p.acct), gapsNow = owed || p.loose ? [] : holes(mineNow), filled = fills(gapsNow, plan.from.filter(r => !r.pending)), old = r => !p.older && !!reach && !!r.date && r.date < reach && !r.was && !r.keep && !(filled.has(r) && p.fill !== false);
   const late = p.older ? 0 : plan.from.filter(old).length, newest = H.txns.reduce((d, t) => (t.acct === p.acct && t.date > d ? t.date : d), ''), missed = newest ? plan.from.filter(r => old(r) && r.date > newest).length : 0;
+  const fillers = plan.from.filter(r => filled.has(r) && reach && r.date < reach), mended = new Set(fillers.map(r => filled.get(r))).size;
   const couldBe = plan.from.filter(r => reach && r.date < reach && !r.was && !r.keep).length, kept = plan.from.map(r => !old(r));
   plan.fresh = plan.fresh.filter((_, i) => kept[i]); plan.from = plan.from.filter((_, i) => kept[i]); plan.alike = plan.alike.filter(x => !old(x.row)); plan.reworded = plan.reworded.filter(x => !old(x.row)).reverse(); plan.restore = plan.restore.filter(t => p.older || !reach || t.date >= reach);
   const sorted = plan.fresh.filter(t => t.cat).length, backs = p.back ? plan.restore : [];
@@ -192,6 +195,7 @@ function review(s) {
     const batch = new Date().toISOString(), a = H.acct[p.acct], changes = plan.fresh.map(t => add('txn', { ...t, src: p.signature.slice(0, 3), batch }));
     backs.forEach(t => changes.push({ id: t.id, set: { del: false, back: batch } }));
     if (ledger && a.live) { const cents = owed ? -p.ledger.cents : p.ledger.cents, date = p.ledger.date > today() ? today() : p.ledger.date, same = H.bals.find(b => b.acct === p.acct && b.date === date); changes.push(same ? { id: same.id, set: { cents, was: same.cents, over: batch } } : add('bal', { acct: p.acct, date, cents, batch })); }
+    if (p.says != null && a.live && !ledger) { const same = H.bals.find(b => b.acct === p.acct && b.date === today()); changes.push(same ? { id: same.id, set: { cents: p.says, was: same.cents, over: batch } } : add('bal', { acct: p.acct, date: today(), cents: p.says, batch })); }
     if (!p.loose) { const fmt = { name: s.name.replace(/[\d_-]{4,}/g, '').slice(0, 40) || 'Bank file', signature: p.signature, acct: p.acct, ...(p.table ? { columns: p.map.columns, sign: p.map.sign, dateStyle: p.map.dateStyle } : {}) }; changes.push(p.fmt ? { id: p.fmt.id, set: { ...fmt, name: p.fmt.name } } : add('fmt', fmt)); }
     await db.save(changes, 'Import');
     if (s.at + 1 < s.parts.length) { s.at++; redraw(); return; }
@@ -202,7 +206,8 @@ function review(s) {
   const gap = plan.already ? null : gapBefore(got.rows, H.txns.filter(t => t.acct === p.acct));
   const ledger = p.ledger && (p.card == null || p.card === owed) ? p.ledger : null;
   const flow = way => Math.abs(plan.fresh.reduce((n, t) => n + (t.amt * way > 0 ? t.amt : 0), 0));
-  const nothing = !plan.fresh.length && !backs.length, bad = got.bad.length, show = p.all ? 1e6 : 100, sum = got.rows.reduce((n, r) => n + (r.pending || r.skip ? 0 : r.amt || 0), 0), off = p.check && p.check.off + sum - (p.sum == null ? p.sum = sum : p.sum);
+  const act = H.acct[p.acct], coming = plan.fresh.map(t => ({ ...t, batch: '~' })), then = !act.live || ledger || wrong ? null : p.says != null ? p.says : balances({ accts: [act], bals: H.bals.filter(b => b.acct === p.acct), txns: mineNow.concat(coming, backs).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)) }).on(p.acct, today());
+  const nothing = !plan.fresh.length && !backs.length && p.says == null, bad = got.bad.length, show = p.all ? 1e6 : 100, sum = got.rows.reduce((n, r) => n + (r.pending || r.skip ? 0 : r.amt || 0), 0), off = p.check && p.check.off + sum - (p.sum == null ? p.sum = sum : p.sum);
   const why = r => (!has(r) ? r.look || 'The date or amount is missing.' : r.skip ? r.look || 'Left out.' : alike.has(r) ? `Looks like "${alike.get(r).desc}" on ${shortDate(alike.get(r).date)}, already here.` : r.look), on = r => !r.skip && has(r) && !alike.has(r);
   return h('div', null, top, h('section', { class: 'panel stack' }, pickAcct.wrap, h('div', { class: 'figs' }, [[plan.fresh.length, 'new'], [plan.already, 'already here'], [odd.length, 'worth checking'], [late, 'older, left out'], [plan.pending, 'pending, skipped'], [bad + (p.missed || 0), 'not readable']].filter(([n], i) => n || !i).map(([n, w]) => h('div', { class: 'fig' }, h('b', null, n.toLocaleString('en-US')), h('span', { class: 'soft' }, w)))),
     wrong && h('p', { class: 'bad', role: 'alert' }, h('b', null, `This does not look like ${name}. `), doubt),
@@ -210,6 +215,8 @@ function review(s) {
     p.signature === 'pic' && h('p', null, 'Claude read these. Compare them with the pictures before you add them.'),
     p.check && (off ? h('p', { class: 'bad' }, `These rows are ${usd(Math.abs(off))} away from the statement's own balances. One may be missing, repeated or misread.`) : h('p', null, `The rows add up to the statement's own balances, ${usd(p.check.open)} to ${usd(p.check.close)}.`)),
     gap && h('p', { class: gap.sure ? 'bad' : 'warn' }, `${gap.sure ? 'Some transactions are missing' : 'There may be days missing'} between ${fullDate(gap.from)}, the newest one already in ${name}, and ${fullDate(gap.to)}, where this begins. ${gap.sure ? 'The bank\'s running balance does not carry on from there.' : 'If the account was used in between, those are not here.'} You can add these now, then download again from ${shortDate(gap.from)}. Nothing is added twice.`),
+    !p.older && fillers.length > 0 && field({ k: 'fill', label: `Fill in ${fillers.length} missing from earlier days`, type: 'check', help: HELP.imp.fill }, p.fill !== false, el => { p.fill = el.checked; redraw(); }).wrap,
+    !p.older && fillers.length > 0 && h('p', { class: 'soft' }, `They fit ${mended} of the ${gapsNow.length} ${gapsNow.length === 1 ? 'gap' : 'gaps'} in ${name}, and add up to the cent to what the bank's balance says is missing.`),
     late > 0 && h('p', null, `Transactions from before ${fullDate(reach)} are left out.`, reach < usual && ' That is further back than usual, because it is the last day imported here.'),
     missed > 0 && h('p', { class: 'warn' }, `${missed.toLocaleString('en-US')} of them ${missed === 1 ? 'is' : 'are'} later than ${fullDate(newest)}, the newest one already in ${name}. To fill that in, choose to go further back.`),
     h('div', { class: 'filters' }, field({ k: 'reach', label: 'How far back to go', type: 'select', options: REACH, help: HELP.imp.days }, H.set.importDays, el => { p.older = false; db.save([{ id: 'set', set: { importDays: Number(el.value) } }], 'Import setting changed'); }).wrap),
@@ -219,6 +226,7 @@ function review(s) {
     ledger && H.acct[p.acct].live && h('p', { class: 'soft' }, `The file says the balance was ${usd(owed ? -ledger.cents : ledger.cents)} on ${fullDate(ledger.date)}. Storehouse will use it.`),
     plan.reworded.length > 0 && h('details', null, h('summary', null, `${plan.reworded.length} already here under a longer or shorter name`), h('p', { class: 'soft prose' }, 'Same day, same amount, same account, and one name is the other cut short. They are not added again.'), rows(plan.reworded.slice(0, 100).map(x => h('li', { class: 'row' }, h('span', { class: 'l' }, x.row.desc, h('span', { class: 'soft' }, `${fullDate(x.row.date)}, here as "${x.txn.desc}"`), h('span', { class: 'acts' }, linkBtn('Add it anyway', () => { x.row.keep = true; redraw(); }, { 'aria-label': `Add ${x.row.desc} anyway` }))), h('span', { class: 'r' }, money(x.row.amt)))))),
     plan.restore.length > 0 && field({ k: 'back', label: `Bring back ${plan.restore.length} you removed before`, type: 'check' }, p.back, el => { p.back = el.checked; redraw(); }).wrap,
+    then !== null && h('p', null, `${name} will then show ${usd(then)}${owed ? ' owed' : ''}. `, linkBtn('The bank says something else', () => editor('What does the bank say?', [{ k: 'cents', label: owed ? 'Amount owed now' : 'Balance now', type: 'money', negative: true, required: true, help: HELP.acct.open, hint: 'Use Current or Posted, not Available.' }], { cents: then }, async v => { p.says = v.cents; redraw(); }, { save: 'Use this', intro: 'It is saved as today\'s balance when you add these.' }))),
     h('div', { class: 'btns' }, btn(nothing ? 'Nothing new to add' : `Add ${plan.fresh.length + backs.length} to ${name}`, wrong ? () => ask(`Add these to ${name} anyway?`, `${doubt} If this is the wrong account, its totals and balance will be off.`, `Yes, it is ${name}`, save, true) : save, better ? null : 'main', { disabled: nothing }), p.known && p.table && !p.edit && btn('Check the columns', () => { p.edit = true; redraw(); }), p.file && (off || p.missed > 0 || odd.length > 0) && btn('Read it with Claude instead', async () => { try { view.pics = { acct: p.acct, pdf: true, files: await pdfParts(p.file, 1) }; view.imp = null; redraw(); } catch (e) { toast(e.message); } }), s.at + 1 < s.parts.length && btn('Skip this account', () => { s.at++; redraw(); }))),
     matcher,
     p.seen && p.seen.length > 0 && h('section', { class: 'panel' }, h('details', { open: p.look !== false, ontoggle: e => { p.look = e.target.open; } }, h('summary', null, p.seen.length > 1 ? 'The pictures' : 'The picture'), h('ul', { class: 'thumbs big' }, p.seen.map((src, i) => h('li', null, h('img', { src, alt: `Picture ${i + 1}` })))))),

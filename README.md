@@ -128,6 +128,10 @@ It uses your own Claude key, and the app says what is sent and waits for you to 
 
 Nothing has to be done every day. Download from the last day you imported, or earlier: repeats are skipped. If a download begins after the newest transaction already in that account, Storehouse says which days may be missing, and is certain when the bank's file has a running balance. Once the newest transaction is five days old, Home and the email say that later spending is not counted yet. A balance you type stands until you enter a newer one.
 
+**Which balances need typing?** None, for an account you import, once it has started from one right balance. Checking and savings files usually carry the bank's own running balance, and Storehouse uses it. Cards rarely do, so theirs is worked out from the transactions: the import page says what it comes to, and **The bank says something else** sets it right. Type a balance now and then for loans, investments, property and anything you do not import, since interest and market value never show up as transactions.
+
+**Older gaps.** Where the running balance does not carry on from one day to the next, transactions are missing in between. **Review** and the account's page list those days and the amount. Import a file that reaches back that far, and Storehouse brings in the rows that add up exactly to a gap, even when they are older than the days you asked for.
+
 ### Adding, closing and deleting accounts
 
 Open **Accounts** and choose **Add**. To change one, tap it and choose **Edit**. An account you no longer have should be **closed**: it leaves the entry screens and stops counting from that day, and its history stays. **Delete** is only for one added by mistake, so it is offered only when the account has no transactions.

@@ -21,6 +21,7 @@ export const HELP = {
     worth: 'Everything you own minus everything you owe. It goes up when you save or pay down a debt.',
     cash: 'The accounts you marked as quick cash, added together. It is the money you could get to this week.',
     milestones: 'Amounts you would like your net worth to reach, like 100,000. Storehouse looks at your last 12 months and works out the day you would get there at that pace.',
+    gaps: 'Each row of the bank\'s file says what the balance was after it. When the balance at the start of one day is not what it was at the end of the day before, a transaction in between is missing, or one is counted twice. The amount is what the balance moved without a transaction to explain it.',
     entry: 'The day these balances were true. Today is right if you are reading them from your bank now. For figures from a statement, use the statement\'s date.',
     entryLive: 'Accounts that follow your imports normally look after themselves. Tick this if one has drifted from what the bank says and you want to set it right.'
   },
@@ -110,6 +111,7 @@ export const HELP = {
   },
   shot: { to: 'Where this figure is saved. Choose an account you already have to give it a new balance, add it as a new account, or leave it out.' },
   imp: {
+    fill: 'Some earlier days here have transactions missing. The bank\'s running balance shows it, and shows how much. These rows of the file make up exactly that amount, so they are brought in even though they are older than you asked for.',
     days: 'Many banks hand over years of transactions at once. Pick how far back to go, and older ones are left out. If you have not imported an account for longer than that, it goes back to where you left off, so no days are lost. Your choice is kept for every import.',
     acct: 'Choose the account these transactions came from, at the bank. If it is not in the list, add it under Accounts first.',
     columns: 'Every bank arranges its file differently. Look at the sample rows, and pick what each column holds from the list above it. A date, a description and an amount are enough. Set anything you do not need to Skip.',

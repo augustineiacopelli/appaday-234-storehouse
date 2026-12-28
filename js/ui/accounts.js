@@ -1,5 +1,5 @@
 import { HELP } from './help.js';
-import { ask, asked, btn, crumbs, dialog, editor, field, go, h, head, linkBtn, panel, row, rows, openRow, seg, toast } from './parts.js';
+import { ask, asked, btn, crumbs, dialog, editor, field, go, h, head, linkBtn, money, panel, row, rows, openRow, seg, toast } from './parts.js';
 import { lineChart } from './charts.js';
 import { db, bal, today, view } from '../state.js';
 import { add } from '../data/db.js';
@@ -8,6 +8,7 @@ import { change, toCents, usd } from '../core/money.js';
 import { addDays, fullDate, shortDate } from '../core/dates.js';
 import { canRate, rateText } from '../core/rates.js';
 import { milestoneDate, netSeries } from '../core/balances.js';
+import { holes } from '../core/holes.js';
 
 const pct = x => (x === null ? '' : `${Math.abs(x * 100).toFixed(1)}%`);
 // "Up $120 (1.4%)". For something owed, going up is said the same way; the word owed is beside it.
@@ -102,11 +103,13 @@ const editBal = (a, b) => editor(b ? 'Change this balance' : 'Add a balance', [{
 export function account(args) {
   const H = db.h, a = H.acct[args.id], B = bal(), d = today();
   if (!a) return h('div', null, crumbs('Accounts', '#/accounts'), head('That account is gone'));
-  const v = B.on(a.id, d), pts = []; for (let i = 364; i >= 0; i--) { const x = addDays(d, -i), y = a.closed && x >= a.closed ? null : B.on(a.id, x); if (y !== null) pts.push({ date: x, v: y }); }
-  const mine = H.bals.filter(b => b.acct === a.id).sort((x, y) => (x.date < y.date ? 1 : -1)), basis = B.basis(a.id, d), used = H.txns.filter(t => t.acct === a.id).length;
+  const v = B.on(a.id, d), pts = []; for (let i = 364; i >= 0; i--) { const x = addDays(d, -i), y = a.closed && x >= a.closed ? null : B.past(a.id, x); if (y !== null) pts.push({ date: x, v: y }); }
+  const mine = H.bals.filter(b => b.acct === a.id).sort((x, y) => (x.date < y.date ? 1 : -1)), basis = B.basis(a.id, d), own = H.txns.filter(t => t.acct === a.id), used = own.length, gaps = a.owed ? [] : holes(own).reverse(), start = B.start(a.id), all = view.allGaps === a.id;
   return h('div', null, crumbs('Accounts', '#/accounts'), head(a.name, btn('Edit', () => editAcct(a), 'small')),
-    h('section', { class: 'panel' }, h('p', { class: 'soft' }, [KINDS[a.kind], a.owed && 'owed', rateText(a), a.full && a.kind === 'card' && 'paid off every month', a.limit && `limit ${usd(a.limit, true)}`].filter(Boolean).join(', ')), h('h2', { style: 'font-size:30px;margin:0' }, v === null ? 'No balance yet' : usd(v)), basis && h('p', { class: 'soft' }, a.live ? `Worked out from ${basis.bank ? 'the bank\'s own running balance' : 'the balance typed'} on ${fullDate(basis.date)} and the transactions since.` : `Typed for ${fullDate(basis.date)}.`), h('div', { class: 'gap' }, lineChart(pts, { label: a.name + ' over 12 months', zero: a.live && !a.owed })),
+    h('section', { class: 'panel' }, h('p', { class: 'soft' }, [KINDS[a.kind], a.owed && 'owed', rateText(a), a.full && a.kind === 'card' && 'paid off every month', a.limit && `limit ${usd(a.limit, true)}`].filter(Boolean).join(', ')), h('h2', { style: 'font-size:30px;margin:0' }, v === null ? 'No balance yet' : usd(v)), basis && h('p', { class: 'soft' }, a.live ? `Worked out from ${basis.bank ? 'the bank\'s own running balance' : 'the balance typed'} on ${fullDate(basis.date)} and the transactions since.` : `Typed for ${fullDate(basis.date)}.`), h('div', { class: 'gap' }, lineChart(pts, { label: a.name + ' over 12 months', zero: a.live && !a.owed }), pts.length > 0 && start && pts[0].date < start && h('p', { class: 'soft' }, `Days before ${fullDate(start)}, its first balance, are worked back from the transactions.`)),
       h('div', { class: 'btns' }, used > 0 && go(`See ${used.toLocaleString('en-US')} transactions`, '#/activity?acct=' + encodeURIComponent(a.id)), a.live && go('Import a file', '#/import?acct=' + encodeURIComponent(a.id)))),
+    gaps.length > 0 && panel([`${gaps.length} ${gaps.length === 1 ? 'gap' : 'gaps'} in the transactions`, HELP.acct.gaps], 'The bank\'s own running balance does not carry on across these days, so something is missing or here twice. The chart cannot show what happened in between, and totals for those months may be off. Import a file from the bank that covers them, and Storehouse picks out the rows that fit.',
+      h('div', { class: 'btns' }, go('Import a file', '#/import?acct=' + encodeURIComponent(a.id))), rows(gaps.slice(0, all ? 1e6 : 6).map(g => h('li', null, h('a', { class: 'row', href: `#/activity?acct=${encodeURIComponent(a.id)}&from=${g.from}&to=${g.to}` }, h('span', { class: 'l' }, `${fullDate(g.from)} to ${fullDate(g.to)}`), h('span', { class: 'r' }, money(g.off)))))), gaps.length > 6 && !all && linkBtn(`Show all ${gaps.length}`, () => { view.allGaps = a.id; view.redraw(); })),
     h('section', { class: 'panel' }, h('div', { class: 'title' }, h('h2', null, 'Typed balances'), linkBtn('Add one', () => editBal(a, null))), mine.length ? rows(mine.slice(0, view.allBal ? 1e6 : 12).map(b => openRow(fullDate(b.date), usd(b.cents), null, () => editBal(a, b)))) : h('p', { class: 'soft' }, 'None yet.'), mine.length > 12 && !view.allBal && linkBtn(`Show all ${mine.length}`, () => { view.allBal = true; view.redraw(); })),
     panel('Close or delete', 'Close an account you no longer have: its history stays. Delete is for one added by mistake.', h('div', { class: 'btns' }, a.closed ? btn('Open it again', () => db.save([{ id: a.id, set: { closed: null } }], 'Account reopened')) : btn('Close account', () => closeAcct(a)), btn('Delete', () => deleteAcct(a), 'danger'))));
 }

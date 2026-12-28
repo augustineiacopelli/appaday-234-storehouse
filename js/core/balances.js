@@ -2,8 +2,10 @@
 //
 // An entry sets an account's balance as of the end of that day. After it, a "live" account moves with its own
 // transactions. A bank file that carries a running balance is as good as an entry, so its last row of each day is used
-// as one. What a person typed for a day wins over the file. Cards and loans are stored as the amount owed.
+// as one. For the same day the newer of the two wins: a balance typed in the afternoon gives way to the file that
+// brings the rest of that day in later. Cards and loans are stored as the amount owed.
 import { addDays, dayNum, dayStr } from './dates.js';
+import { closing } from './holes.js';
 
 export function balances(h) {
   const byAcct = {};
@@ -18,7 +20,7 @@ export function balances(h) {
     const x = byAcct[t.acct];
     if (!x) return;
     if (t.bal != null && !x.a.owed) {
-      bank[t.acct + t.date] = { acct: t.acct, date: t.date, cents: t.bal, bank: true };
+      const k = t.acct + t.date; if (bank[k]) bank[k].push(t); else bank[k] = [t];
       x.low[t.date] = Math.min(t.date in x.low ? x.low[t.date] : Infinity, t.bal);
     }
     if (!x.a.live) return;
@@ -26,7 +28,11 @@ export function balances(h) {
     if (n && x.days[n - 1] === t.date) x.sums[n - 1] += t.amt;
     else { x.days.push(t.date); x.sums.push((n ? x.sums[n - 1] : 0) + t.amt); }
   });
-  const merged = { ...bank, ...typed };
+  const merged = { ...typed };
+  Object.keys(bank).forEach(k => {
+    const list = bank[k], got = list.reduce((m, t) => (t.batch && t.batch > m ? t.batch : m), ''), mine = typed[k];
+    if (!mine || mine.at && got > mine.at && byAcct[mine.acct].a.live) merged[k] = { acct: list[0].acct, date: list[0].date, cents: closing(list).bal, bank: true };
+  });
   Object.keys(merged).forEach(k => { const e = merged[k]; if (byAcct[e.acct] && (!e.bank || byAcct[e.acct].a.live)) byAcct[e.acct].entries.push(e); });
   Object.keys(byAcct).forEach(id => byAcct[id].entries.sort((p, q) => (p.date < q.date ? -1 : 1)));
 
@@ -56,6 +62,18 @@ export function balances(h) {
       if (!e) return null;
       const moved = x.a.live ? total(x, e.date) - total(x, date) : 0;
       return e.cents - (x.a.owed ? -moved : moved);
+    },
+    // What an account held that day, worked back from its first balance when the day is earlier. That only holds while
+    // the transactions are complete, so it stops at the last day it would leave a card overpaid or an account overdrawn.
+    past(id, date) {
+      const x = byAcct[id], e = x && x.entries[0];
+      if (!e || date >= e.date) return api.on(id, date);
+      if (!x.a.live || !x.days.length) return null;
+      if (x.reach === undefined) {
+        x.reach = x.days[0];
+        for (let i = upTo(x.days, addDays(e.date, -1), v => v); i >= 0; i--) if (api.before(id, x.days[i]) < -5000) { x.reach = i + 1 < x.days.length ? x.days[i + 1] : e.date; break; }
+      }
+      return date >= x.reach ? api.before(id, date) : null;
     },
     // early: accounts to count before their first balance too.
     net(date, early) {

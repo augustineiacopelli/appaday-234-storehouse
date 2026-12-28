@@ -3,6 +3,7 @@ import * as I from '../js/core/import.js';
 import { readListing, readPages, readStatement } from '../js/core/listing.js';
 import { scanRequest, scanRows, scanTry, stitch } from '../js/core/scan.js';
 import { akaKey, balanceRequest, balanceRows, balanceTry, matchAcct } from '../js/core/balshot.js';
+import { closing, fills, holes } from '../js/core/holes.js';
 import { dayWithin } from '../js/core/dates.js';
 import { readPdf } from '../js/data/pdf.js';
 import { BANK, CARD, pdf } from './makepdf.mjs';
@@ -97,6 +98,12 @@ await t('days left out between two downloads', () => {
   const was = [{ date: '2026-12-10', amt: -100, bal: 5000 }], r = (date, amt, bal) => [{ date, desc: 'x', amt, bal }];
   eq(I.gapBefore(r('2026-12-20', -500, 4500), was), null, 'the balance carries on'); eq(I.gapBefore(r('2026-12-11', -500, 4000), was), { from: '2026-12-10', to: '2026-12-11', sure: true });
   eq(I.gapBefore(r('2026-12-13', -500), was), { from: '2026-12-10', to: '2026-12-13', sure: false }); eq(I.gapBefore(r('2026-12-11', -500), was), null); eq(I.gapBefore(r('2026-12-09', -500), was), null); eq(I.gapBefore(r('2026-12-20', -5), []), null);
+});
+await t('gaps in a running balance, and the rows that fill them', () => {
+  const R = (date, amt, bal, desc = 'x') => ({ date, amt, bal, desc }), had = [R('2026-06-01', -10, 90), R('2026-06-02', -20, 65), R('2026-06-02', -5, 85), R('2026-06-10', -5, 100)];
+  eq(holes(had), [{ from: '2026-06-02', to: '2026-06-10', off: 40 }], 'a day listed newest first is no gap'); eq(holes(had.slice(0, 3)), []); eq(holes([R('2026-06-01', 5, null), R('2026-06-02', -3, 97)]), []); eq(holes([had[0], R('2026-06-02', -30, null), R('2026-06-03', -10, 50)]), [], 'rows without a balance still count'); eq(holes([had[0], R('2026-06-03', -10, 90)]).map(g => g.off), [10], 'something here twice shows too');
+  const g = holes(had), pay = R('2026-06-05', 50, 115), shop = R('2026-06-10', -10, 105), other = R('2026-07-01', 9, 1); eq([...fills(g, [pay, shop, other]).keys()], [pay, shop], 'the last day may be cut short'); eq(fills(g, [pay, other]).size, 0, 'nothing unless it adds up'); eq([...fills(g, [R('2026-06-05', 40), shop]).keys()].length, 1);
+  eq(closing([R('d', -5, 85), R('d', -20, 65)]).bal, 65); eq(closing([R('d', -20, 65), R('d', -5, 85)]).bal, 65); eq(closing([R('d', 1, 2)]).bal, 2);
 });
 await t('which account a file belongs to', () => {
   const day = n => `2026-0${1 + Math.floor(n / 28)}-${String(1 + n % 28).padStart(2, '0')}`, R = (n, amt, bal) => ({ date: day(n), desc: 'x', amt, bal }), list = (k, m, bal) => Array.from({ length: k }, (_, i) => R(i, m * (i + 1), bal == null ? null : bal + i)), fit = (...x) => I.accountFit(...x).fit;

@@ -254,14 +254,60 @@ function suggestCommitted(h, catId, today) {
 return { versionDays, versionOn, annualLine, monthBudget, quarterStart, yearBudget, carried, budgetTable, planCheck, suggestCommitted };
 })();
 
+// js/core/holes.js
+core.holes = (function () {
+// Transactions that never arrived. A bank's running balance has to carry on from one day to the next, so where it does
+// not, something is missing in between, and by how much is known to the cent.
+
+// The row that closes a day: one no other row of the day starts from. Files list a day in different orders, and rows can
+// arrive later than others of the same day, so the last one in the list may not be it. want is the balance expected.
+function closing(known, want) {
+  if (known.length < 2) return known[0];
+  const hit = want == null ? null : known.find(t => t.bal === want); if (hit) return hit;
+  const starts = new Set(known.map(t => t.bal - t.amt)), ends = known.filter(t => !starts.has(t.bal));
+  return ends.length ? ends[ends.length - 1] : known[known.length - 1];
+}
+
+// txns: one account's, in date order. Returns [{ from, to, off }], oldest first: the balance held on the evening of from
+// moved by off more than the transactions here explain, some time up to the first row of to.
+function holes(txns) {
+  const out = [], days = [];
+  txns.forEach(t => { const d = days[days.length - 1]; if (d && d.date === t.date) d.list.push(t); else days.push({ date: t.date, list: [t] }); });
+  let close = null, from = '', since = 0;
+  days.forEach(({ date, list }) => {
+    const known = list.filter(t => t.bal != null), sum = list.reduce((n, t) => n + t.amt, 0);
+    since += sum;
+    if (!known.length) return;
+    const end = closing(known, close === null ? null : close + since).bal;
+    if (close !== null && end !== close + since) out.push({ from, to: date, off: end - close - since });
+    close = end; from = date; since = 0;
+  });
+  return out;
+}
+// The arriving rows that fill a hole: the ones dated inside it, once they add up to exactly what is missing. Rows on its
+// first and last day are tried too, since the hole can begin or end partway through a day.
+function fills(list, rows) {
+  const out = new Map();
+  list.forEach(g => {
+    const inside = rows.filter(r => r.date > g.from && r.date < g.to), first = rows.filter(r => r.date === g.from), last = rows.filter(r => r.date === g.to), sum = l => l.reduce((n, r) => n + r.amt, 0);
+    const hit = [inside, inside.concat(last), first.concat(inside), first.concat(inside, last)].find(l => l.length && sum(l) === g.off);
+    if (hit) hit.forEach(r => out.set(r, g));
+  });
+  return out;
+}
+return { closing, holes, fills };
+})();
+
 // js/core/balances.js
 core.balances = (function () {
   const { addDays, dayNum, dayStr } = core.dates;
+  const { closing } = core.holes;
 // Balances, net worth and history. Every figure comes from dated entries plus the ledger.
 //
 // An entry sets an account's balance as of the end of that day. After it, a "live" account moves with its own
 // transactions. A bank file that carries a running balance is as good as an entry, so its last row of each day is used
-// as one. What a person typed for a day wins over the file. Cards and loans are stored as the amount owed.
+// as one. For the same day the newer of the two wins: a balance typed in the afternoon gives way to the file that
+// brings the rest of that day in later. Cards and loans are stored as the amount owed.
 
 function balances(h) {
   const byAcct = {};
@@ -276,7 +322,7 @@ function balances(h) {
     const x = byAcct[t.acct];
     if (!x) return;
     if (t.bal != null && !x.a.owed) {
-      bank[t.acct + t.date] = { acct: t.acct, date: t.date, cents: t.bal, bank: true };
+      const k = t.acct + t.date; if (bank[k]) bank[k].push(t); else bank[k] = [t];
       x.low[t.date] = Math.min(t.date in x.low ? x.low[t.date] : Infinity, t.bal);
     }
     if (!x.a.live) return;
@@ -284,7 +330,11 @@ function balances(h) {
     if (n && x.days[n - 1] === t.date) x.sums[n - 1] += t.amt;
     else { x.days.push(t.date); x.sums.push((n ? x.sums[n - 1] : 0) + t.amt); }
   });
-  const merged = { ...bank, ...typed };
+  const merged = { ...typed };
+  Object.keys(bank).forEach(k => {
+    const list = bank[k], got = list.reduce((m, t) => (t.batch && t.batch > m ? t.batch : m), ''), mine = typed[k];
+    if (!mine || mine.at && got > mine.at && byAcct[mine.acct].a.live) merged[k] = { acct: list[0].acct, date: list[0].date, cents: closing(list).bal, bank: true };
+  });
   Object.keys(merged).forEach(k => { const e = merged[k]; if (byAcct[e.acct] && (!e.bank || byAcct[e.acct].a.live)) byAcct[e.acct].entries.push(e); });
   Object.keys(byAcct).forEach(id => byAcct[id].entries.sort((p, q) => (p.date < q.date ? -1 : 1)));
 
@@ -314,6 +364,18 @@ function balances(h) {
       if (!e) return null;
       const moved = x.a.live ? total(x, e.date) - total(x, date) : 0;
       return e.cents - (x.a.owed ? -moved : moved);
+    },
+    // What an account held that day, worked back from its first balance when the day is earlier. That only holds while
+    // the transactions are complete, so it stops at the last day it would leave a card overpaid or an account overdrawn.
+    past(id, date) {
+      const x = byAcct[id], e = x && x.entries[0];
+      if (!e || date >= e.date) return api.on(id, date);
+      if (!x.a.live || !x.days.length) return null;
+      if (x.reach === undefined) {
+        x.reach = x.days[0];
+        for (let i = upTo(x.days, addDays(e.date, -1), v => v); i >= 0; i--) if (api.before(id, x.days[i]) < -5000) { x.reach = i + 1 < x.days.length ? x.days[i + 1] : e.date; break; }
+      }
+      return date >= x.reach ? api.before(id, date) : null;
     },
     // early: accounts to count before their first balance too.
     net(date, early) {
