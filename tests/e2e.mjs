@@ -166,7 +166,7 @@ await t('a household already on the device is never written over from a sample l
 
 // ---------- the tour and every screen on the sample ----------
 await part('sample', async () => {
-const SCREENS = 'home charts activity budget plan accounts balances more review rules flags bills subs goals debt reports recap payroll notes statement settings people categories sharing email backup setup import movein compare'.split(' ');
+const SCREENS = 'home charts activity budget plan accounts balances more review rules flags bills subs goals debt rates reports recap payroll notes statement settings people categories sharing email backup setup import movein compare'.split(' ');
 const sweep = async (width, scheme) => {
   const q = await open({ width, scheme, url: '?sample=1' });
   for (const r of SCREENS) {
@@ -206,6 +206,13 @@ await t('subscriptions: findings, marking one cancelled, moving one, and the cha
   await q.locator('main li').filter({ hasText: '2 separate charges' }).getByRole('button', { name: 'fine' }).click(); await q.waitForTimeout(150); ok((await main(q)).includes('3 worth checking'));
   await q.locator('main button.row').filter({ hasText: 'Home Team' }).click(); await q.locator('dialog').getByRole('button', { name: 'Not a subscription' }).click(); await q.waitForTimeout(150); ok((await main(q)).includes('2 worth checking'));
   await go(q, 'charts'); eq(await q.locator('main .chart svg').count(), 5); for (const c of await q.locator('main .chart').all()) { await c.locator('svg').focus(); await q.keyboard.press('ArrowLeft'); ok(/\$/.test(await c.locator('.tip').innerText())); } await q.context().close();
+});
+await t('interest rates: added on an account, compared, and left empty when unknown', async () => {
+  const q = await open({ width: 1366, url: '?sample=1' }), d = q.locator('dialog'); await go(q, 'rates'); let s = await main(q); for (const w of ['Emergency Savings', '4.1%', 'paid off every month', 'How they compare', 'Each $1,000 owed on Store Card costs about $274']) ok(s.includes(w), w);
+  if (process.env.SHOTS) await q.screenshot({ path: process.env.SHOTS + '/rates.png', fullPage: true });
+  await q.locator('main button.row').filter({ hasText: 'Vacation Savings' }).click(); const f = d.getByLabel('Interest rate or APY (% a year)', { exact: true }); eq(await f.inputValue(), '0.4'); ok((await d.innerText()).includes('The APY your bank shows')); await d.locator('[name=kind]').selectOption('property'); ok(!await f.isVisible()); await d.locator('[name=kind]').selectOption('card'); ok(await d.getByText('We pay this card off every month', { exact: true }).isVisible()); ok((await d.innerText()).includes('The APR on the statement')); await d.locator('[name=kind]').selectOption('savings');
+  await f.fill('4.5%'); await d.getByRole('button', { name: 'Save' }).click(); await d.waitFor({ state: 'detached' }); await q.waitForTimeout(150); ok((await main(q)).includes('4.5%'));
+  await q.locator('main button.row').filter({ hasText: 'Vacation Savings' }).click(); await f.fill(''); await d.getByRole('button', { name: 'Save' }).click(); await d.waitFor({ state: 'detached' }); await q.waitForTimeout(150); ok((await main(q)).includes('No rate yet')); await q.context().close();
 });
 await t('quarter and year reports: pick one, open a group, see it as an email', async () => {
   const q = await open({ width: 1366, url: '?sample=1' }); await go(q, 'reports'); await q.getByRole('link', { name: 'Quarter report' }).click(); await q.waitForSelector('text=Month by month'); const pick = q.getByLabel('Quarter or year', { exact: true }), keys = await pick.locator('option').evaluateAll(l => l.map(o => o.value)), done = keys.filter(k => k.includes('Q'))[1];

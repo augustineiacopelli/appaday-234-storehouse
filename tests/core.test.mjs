@@ -10,6 +10,7 @@ import * as R from '../js/core/rules.js';
 import * as V from '../js/core/review.js';
 import * as X from '../js/core/xlsx.js';
 import { payoff } from '../js/core/debt.js';
+import { rates } from '../js/core/rates.js';
 import { buildRecap, due, isKey, periods, span } from '../js/core/recap.js';
 import { pace, runReport, csv, trend } from '../js/core/reports.js';
 import { household } from '../js/core/household.js';
@@ -17,7 +18,9 @@ import { alike, budgetTasks, freshActions, newTask } from '../js/core/tasks.js';
 import { findSubs } from '../js/core/subs.js';
 import { nudge, place, settle } from '../js/ui/cards.js';
 import { contrast, palette } from '../js/ui/theme.js';
-import { nextTry } from '../js/core/facts.js';
+import { balances } from '../js/core/balances.js';
+import { buildReport } from '../js/core/report.js';
+import { factsText, nextTry } from '../js/core/facts.js';
 
 let id = 0;
 const rec = (t, o) => ({ t, id: o.id || 'r' + ++id, ...o });
@@ -194,6 +197,14 @@ await t('flags', () => {
   const f = V.flagged(h, '2026-06-25')[0]; eq([f.total, f.on, f.red, f.hits.length], [1200, true, false, 2]);
 });
 
+await t('interest rates: yearly figures, comparisons, and empty is not zero', () => {
+  const A = (id, kind, rate, cents, more) => [{ id, t: 'acct', name: id, kind, rate, ...more }, { id: 'b' + id, t: 'bal', acct: id, date: '2026-01-01', cents }], owe = { owed: true };
+  const H = household([{ id: 'set', t: 'set' }, ...A('Check', 'checking', 0, 500000), ...A('Save', 'savings', 4, 1000000), ...A('Jar', 'cash', null, 20000), ...A('Store', 'card', 25, 100000, owe), ...A('Blue', 'card', 30, 200000, { ...owe, full: true }), ...A('Home', 'loan', 3, 10000000, owe), ...A('Lost', 'loan', undefined, 5000, owe), ...A('House', 'property', 9, 100), ...A('Fund', 'investment', null, 100), ...A('Old', 'savings', 5, 100, { closed: '2026-01-15' })]), r = rates(H, balances(H), '2026-02-01');
+  eq(r.earn.map(x => [x.name, x.year]), [['Save', 40000], ['Check', 0]]); eq(r.cost.map(x => [x.name, x.year]), [['Blue', 0], ['Store', 25000], ['Home', 300000]]); eq([r.earned, r.paid], [40000, 325000]); eq(r.missing.map(x => x.name), ['Jar', 'Lost']);
+  eq(r.notes, ['Each $1,000 in Save earns about $40 a year. In Check it earns about $0.', 'Each $1,000 owed on Store costs about $250 a year. The most your cash earns is about $40, in Save.', 'Of what you owe, Store costs the most for each dollar and Home the least.']);
+  const f = factsText(H, buildReport(H, '2026-02-01'), '2026-02-01'); ok(f.includes('Store | $1,000.00 | 25% | costs about $250 a year') && f.includes('Blue | $2,000.00 | 30% | paid off every month') && f.includes('Rate not entered: Jar, Lost'));
+  const bare = household([{ id: 'set', t: 'set' }, ...A('Jar', 'cash', null, 20000)]); ok(!factsText(bare, buildReport(bare, '2026-02-01'), '2026-02-01').includes('INTEREST RATES'));
+});
 // ---------- reports, workbook, tasks, AI replies ----------
 await t('quarter and year reports agree with each other and with the budget', () => {
   const X = (id, date, amt, cat, more) => ({ id, t: 'txn', date, desc: id, amt, cat, acct: 'a', ...more }), H = household([{ id: 'set', t: 'set' }, { id: 'a', t: 'acct', name: 'A', kind: 'checking', live: true }, { id: 'b', t: 'bal', acct: 'a', date: '2025-12-31', cents: 100000 }, { id: 'g', t: 'group', name: 'Home' }, { id: 'pay', t: 'cat', name: 'Pay', kind: 'income' }, { id: 'food', t: 'cat', name: 'Food', kind: 'expense', type: 'committed', group: 'g' }, { id: 'move', t: 'cat', name: 'Move', kind: 'transfer' },

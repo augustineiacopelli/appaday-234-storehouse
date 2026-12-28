@@ -70,6 +70,8 @@ export function headerRow(rows) {
 // Leaves out what does not belong in a name: account digits, vehicle numbers, rates, "as of" dates, typed-in averages.
 export const cleanName = s => text(text(s).replace(/\bVIN:?\s*\S+/gi, '').replace(/\bmileage:?\s*[\d,]+/gi, '').replace(/\((?:as of|[\d.]+\s*%)[^)]*\)/gi, '').replace(/\s-?\s*avg\.? bal.*$/i, '').replace(/\s*-\s*(replenish|joint acct).*$/i, '')
   .replace(/(?:^|\s)[-#x*]+\s*\d{3,}\b/g, '').replace(/\s-\s*$/, '').replace(/^"([^"]*)"/, '$1'));
+// A rate written into an account's name, such as (4.00% APY). It is trimmed from the name, so it is kept here instead.
+export const rateIn = s => { const m = /\(\s*(\d*\.?\d+)\s*%[^)]*\)|(\d*\.?\d+)\s*%\s*(?:apy|apr)\b/i.exec(text(s)); return m ? Number(m[1] || m[2]) : null; };
 // The same account keeps the same key when its balance, date or rate is retyped.
 export const nameKey = s => lower(cleanName(s)).replace(/[^a-z]+/g, ' ').trim();
 const SUMS = /\btotals?\b|net worth|surplus|deficit|^sum\b/i;
@@ -258,6 +260,15 @@ export function buildMove(h, data, map, { newId, today, stored = h.txns }) {
   const typed = new Set(h.bals.map(b => b.acct + b.date)), bal = (id, date, c) => { if (id && date && date <= today && !typed.has(id + date)) { typed.add(id + date); add('bal', { acct: id, date, cents: c }); } };
   of('list').forEach(d => { if (!d.asOf) say(`${d.tab} has no date, so its balances count as today's.`); d.rows.forEach(r => bal(acctId(r.name), d.asOf || today, r.cents)); });
   of('dated').forEach(d => d.rows.forEach(r => bal(acctId(r.name), r.date, r.cents)));
+
+  // Rates written into the names, for accounts that have none yet. The newest file is read first.
+  let rated = 0; const seenRate = new Set();
+  [...of('list'), ...of('dated')].forEach(d => d.rows.forEach(r => {
+    const rate = rateIn(r.name), id = rate === null ? '' : acctId(r.name); if (!id || seenRate.has(id)) return; seenRate.add(id);
+    const old = h.acct[id], made = changes.find(c => c.id === id && c.set.t === 'acct');
+    if (made) { if (made.set.rate == null) { made.set.rate = rate; rated++; } } else if (old && old.rate == null) { changes.push({ id, set: { rate } }); rated++; }
+  }));
+  if (rated) say(`${rated} ${rated === 1 ? 'account gets its' : 'accounts get their'} interest rate from the name in the spreadsheet. Check them under Interest rates.`);
 
   // Net worth history, one record a month.
   const months = {}; of('hist').forEach(d => d.rows.forEach(r => { if (r.date <= today) (months[r.date.slice(0, 7)] = months[r.date.slice(0, 7)] || {})[r.date.slice(8)] = [r.net, r.cash]; }));

@@ -11,6 +11,8 @@ import { EVERY, everyday, occurrences, suggestBills } from '../core/forecast.js'
 import { cashAhead } from '../core/report.js';
 import { mainAcct } from '../core/balances.js';
 import { goalStatus } from '../core/review.js';
+import { rates } from '../core/rates.js';
+import { editAcct } from './accounts.js';
 import { debtsOf, payoff } from '../core/debt.js';
 
 const del = (r, name) => () => ask(`Delete ${name}?`, 'No transactions are affected.', 'Delete', () => db.save([{ id: r.id, set: { del: true } }], 'Deleted'), true);
@@ -49,10 +51,10 @@ export function goals() {
 
 // ---------- debt ----------
 export function debt() {
-  const H = db.h, all = debtsOf(H, bal(), today()), v = view.debt || (view.debt = { how: 'avalanche', extra: 0, off: {}, order: [] }), idx = x => { const i = v.order.indexOf(x.id); return i < 0 ? 99 : i; };
+  const H = db.h, all = debtsOf(H, bal(), today()), v = view.debt || (view.debt = { how: 'avalanche', extra: 0, off: Object.fromEntries(H.accts.filter(a => a.full && a.kind === 'card').map(a => [a.id, true])), order: [] }), idx = x => { const i = v.order.indexOf(x.id); return i < 0 ? 99 : i; };
   if (!all.length) return h('div', null, crumbs('More', '#/more'), head('Debt payoff'), panel('No debts to plan for', 'Accounts marked as money you owe show up here, with their rate and monthly payment.', h('div', { class: 'btns' }, go('Accounts', '#/accounts'))));
   const debts = all.filter(x => !v.off[x.id]).sort((a, b) => idx(a) - idx(b)), box = h('div'), when = m => longMonth(addMonths(today().slice(0, 7), m));
-  const missing = debts.filter(x => !x.min);
+  const missing = debts.filter(x => !x.min); const unrated = debts.filter(x => H.acct[x.id].rate == null);
   const draw = () => {
     if (!debts.length) { box.replaceChildren(h('section', { class: 'panel' }, h('p', null, 'Choose at least one debt.'))); return; }
     const p = payoff(debts, v.extra, v.how), base = v.extra ? payoff(debts, 0, v.how) : null, names = p.short.map(id => H.acct[id].name);
@@ -63,6 +65,20 @@ export function debt() {
   draw();
   return h('div', null, crumbs('More', '#/more'), head('Debt payoff'),
     h('section', { class: 'panel stack' }, h('div', { class: 'title' }, h('div', { style: 'flex:1 1 200px' }, asked(h('span', null, 'Pay off first'), 'Pay off first', HELP.debt.how)), seg('Pay off first', { avalanche: 'Highest rate', snowball: 'Smallest', custom: 'My order' }, v.how, k => { v.how = k; view.redraw(); })), field({ k: 'extra', label: 'Extra each month', type: 'money', help: HELP.debt.extra, hint: 'On top of the regular payments. As one debt finishes, its payment moves to the next.' }, v.extra || null, el => { v.extra = Math.max(0, toCents(el.value) || 0); draw(); }).wrap,
-      rows(all.sort((a, b) => idx(a) - idx(b)).map((x, i) => h('li', { class: 'row' }, h('label', { class: 'l tick' }, h('input', { type: 'checkbox', checked: !v.off[x.id], onchange: e => { v.off[x.id] = !e.target.checked; view.redraw(); } }), h('span', null, x.name, h('span', { class: 'soft' }, `${usd(x.bal, true)} at ${x.rate}%, ${x.min ? usd(x.min, true) + ' a month' : 'no payment set'}`))), v.how === 'custom' && i > 0 && btn('Up', () => { const o = all.map(y => y.id); [o[i - 1], o[i]] = [o[i], o[i - 1]]; v.order = o; view.redraw(); }, 'small', { 'aria-label': `Move ${x.name} up` })))),
-      missing.length > 0 && h('p', { class: 'warn' }, `Set a monthly payment for ${missing.map(x => x.name).join(', ')} under Accounts for a truer answer.`)), box);
+      rows(all.sort((a, b) => idx(a) - idx(b)).map((x, i) => h('li', { class: 'row' }, h('label', { class: 'l tick' }, h('input', { type: 'checkbox', checked: !v.off[x.id], onchange: e => { v.off[x.id] = !e.target.checked; view.redraw(); } }), h('span', null, x.name, h('span', { class: 'soft' }, `${usd(x.bal, true)} at ${H.acct[x.id].rate == null ? 'an unknown rate' : x.rate + '%'}, ${H.acct[x.id].full ? 'paid off every month, ' : ''}${x.min ? usd(x.min, true) + ' a month' : 'no payment set'}`))), v.how === 'custom' && i > 0 && btn('Up', () => { const o = all.map(y => y.id); [o[i - 1], o[i]] = [o[i], o[i - 1]]; v.order = o; view.redraw(); }, 'small', { 'aria-label': `Move ${x.name} up` })))),
+      missing.length > 0 && h('p', { class: 'warn' }, `Set a monthly payment for ${missing.map(x => x.name).join(', ')} under Accounts for a truer answer.`),
+      unrated.length > 0 && h('p', { class: 'warn' }, `No interest rate is entered for ${unrated.map(x => x.name).join(', ')}, so no interest is counted there.`), h('div', { class: 'btns' }, go('Compare rates', '#/rates', 'small'))), box);
+}
+
+// ---------- interest rates ----------
+export function ratesPage() {
+  const H = db.h, r = rates(H, bal(), today()), edit = x => editAcct(H.acct[x.id]), list = (items, word) => rows(items.map(x => openRow(x.name, `${x.rate}%`, `${usd(x.bal, true)}, ${x.full ? 'paid off every month, so no interest' : `${word} about ${usd(x.year, true)} a year`}`, () => edit(x))));
+  const none = !r.earn.length && !r.cost.length;
+  return h('div', null, crumbs('Accounts', '#/accounts'), head('Interest rates'),
+    r.notes.length > 0 && panel('How they compare', '', r.notes.map(n => h('p', { class: 'prose gap' }, n))),
+    none && panel('No rates entered yet', 'Add the APY your bank pays on savings, and the APR on cards and loans. They then line up here, highest first.', !r.missing.length && h('div', { class: 'btns' }, go('Accounts', '#/accounts', 'main'))),
+    h('div', { class: 'cols' }, r.cost.length > 0 && panel(`Costs about ${usd(r.paid, true)} a year`, 'What you owe, highest rate first.', list(r.cost, 'costs'), h('div', { class: 'btns' }, go('Plan the payoff', '#/debt'))),
+      r.earn.length > 0 && panel(`Earns about ${usd(r.earned, true)} a year`, 'What you have, highest rate first.', list(r.earn, 'earns'))),
+    r.missing.length > 0 && panel('No rate yet', 'Choose one to add it.', rows(r.missing.map(x => openRow(x.name, 'Add', '', () => edit(x))))),
+    h('p', { class: 'soft', style: 'padding:0 16px 12px' }, 'Estimates, from today\'s balances and the rates you typed. Rates change, interest earned is usually taxed, and fees or penalties are not counted. This is arithmetic, not financial advice.'));
 }

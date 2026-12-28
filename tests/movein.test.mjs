@@ -1,7 +1,7 @@
 // Moving in from a spreadsheet and comparing with it. Every name and figure here is invented.
 import { t, done, eq, ok } from './lib.mjs';
 import { openWorkbook, writeWorkbook } from '../js/core/xlsx.js';
-import { buildMove, cleanName, compareSheet, findAcct, foldSplits, guessTab, headerRow, likeAcct, nameKey, pairUp, readTab, reportDate } from '../js/core/movein.js';
+import { buildMove, cleanName, compareSheet, findAcct, foldSplits, guessTab, headerRow, likeAcct, nameKey, pairUp, rateIn, readTab, reportDate } from '../js/core/movein.js';
 import { household } from '../js/core/household.js';
 import { balances } from '../js/core/balances.js';
 import { starter } from '../js/data/starter.js';
@@ -98,5 +98,9 @@ await t('a workbook survives being written and read', async () => {
 });
 await t('an account the map drops stays out and is reported', () => {
   const m = buildMove(household(base), [read(TX)], { ...MAP, accounts: MAP.accounts.map(a => (a.name === 'Big Card' ? { ...a, drop: true } : a)) }, { newId, today }); eq([m.counts.txn, m.counts.acct], [4, 3]); ok(m.notes.some(x => /big card/i.test(x)));
+});
+await t('a rate in an account name is read, and only from something that is a rate', () => {
+  eq(H.accts.map(a => [a.name, a.rate ?? null]).slice(0, 2), [['Family Checking', 0.03], ['Rainy Day', 4]]);
+  eq(['Rainy Day -4821 (4.00% APY)', 'Plains Checking (.03%) - Avg Bal: $1', 'Loan 6.5% APR', 'Fund 60% stocks', 'Pension', 'X (as of 6/12/25)'].map(rateIn), [4, 0.03, 6.5, null, null, null]);
 });
 done('move-in');

@@ -108,6 +108,12 @@ Nothing has to be done every day. Download from the last day you imported, or ea
 
 Open **Accounts** and choose **Add**. To change one, tap it and choose **Edit**. An account you no longer have should be **closed**: it leaves the entry screens and stops counting from that day, and its history stays. **Delete** is only for one added by mistake, so it is offered only when the account has no transactions.
 
+### Interest rates
+
+Each account has a place for its yearly rate: the APR on what you owe, and the APY on what your bank pays you. **More > Interest rates** lines them up, highest first, with about how much each one earns or costs in a year. Tick **We pay this card off every month** on a card you never carry a balance on, and it counts as no interest. Moving in from a spreadsheet picks up a rate written into an account's name, such as "(4.00% APY)".
+
+The rates also go to Claude with the AI summary, so its suggestions can weigh a costly debt against savings that earn little. These are estimates and general ideas, not professional financial advice.
+
 ## Share with a spouse
 
 Plan on 15 to 20 minutes, once, on a computer. In Storehouse open **Settings, Sharing** and follow along. It checks each step.
