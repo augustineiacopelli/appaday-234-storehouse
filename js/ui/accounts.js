@@ -37,17 +37,25 @@ function milestones() {
   });
 }
 
+// Which of the bank's balances to type, and for which day. Pending charges are the trap: Available already has them taken
+// out, so they would count twice once they post. The day has to be the last one the balance covers for the same reason.
+const whichBalance = a => (!a.live ? a.owed ? 'What you still owe, as a plain number. For a loan, use the principal balance.' : 'What it holds or is worth. If the bank shows two, use Current, not Available.'
+  : a.owed ? 'What you owe, as a plain number. Use Current balance, not Statement balance or Available credit.' : 'If the bank shows two, use Current (or Posted), not Available. Available already has pending charges taken out.');
+const whichDay = a => (a.live ? 'The date of the newest posted transaction on the bank\'s list. Skip the pending ones. It is often a few days ago, not today.' : 'The day this balance was true. Today is fine if you are looking at it now.');
+const NO_DAY = 'Choose the day for this balance: the date of the newest posted transaction on the bank\'s list.';
+
 // ---------- add, change, close, delete ----------
 export function editAcct(a) {
-  const H = db.h, d = today(), base = a ? { ...a, counts: !a.skip } : { kind: 'checking', ...kindDefaults('checking'), counts: true, date: d };
+  const H = db.h, d = today(), base = a ? { ...a, counts: !a.skip } : { kind: 'checking', ...kindDefaults('checking'), counts: true, date: '' };
   const fields = [{ k: 'name', label: 'Name', required: true, help: HELP.acct.name, props: { placeholder: 'Family checking' }, hint: 'Leave out account numbers.' }, { k: 'kind', label: 'Type', type: 'select', options: KINDS, help: HELP.acct.kind },
     H.people.length > 0 && { k: 'person', label: 'Whose is it?', type: 'select', options: [['', 'Shared'], ...H.people.map(p => [p.id, p.name])], help: HELP.acct.person },
-    !a && { k: 'open', label: 'Balance now', type: 'money', help: HELP.acct.open, negative: true, hint: 'For a card or loan, type what you owe as a plain number.' }, !a && { k: 'date', label: 'As of', type: 'date', help: HELP.acct.date, required: true, hint: 'The end of this day. To import older transactions, use a date and balance from an old statement.' },
+    !a && { k: 'open', label: 'Balance now', type: 'money', help: HELP.acct.open, negative: true, hint: whichBalance }, !a && { k: 'date', label: 'As of', type: 'date', help: HELP.acct.date, props: { max: d }, hint: whichDay },
     { k: 'owed', label: 'This is money we owe', type: 'check', help: HELP.acct.owed }, { k: 'live', label: 'Update it from imported transactions', type: 'check', help: HELP.acct.live, hint: 'For accounts whose bank files you import. Others are typed on one quick screen.' }, { k: 'quick', label: 'Count it as quick cash', type: 'check', help: HELP.acct.quick }, { k: 'counts', label: 'Count it toward net worth', type: 'check', help: HELP.acct.counts },
     { k: 'rate', label: 'Interest rate (% a year)', type: 'percent', help: HELP.acct.rate, show: v => v.owed }, { k: 'payment', label: 'Monthly payment', type: 'money', help: HELP.acct.payment, show: v => v.owed }, { k: 'limit', label: 'Credit limit', type: 'money', help: HELP.acct.limit, show: v => v.owed && v.kind === 'card' },
     { k: 'group', label: 'Heading to list it under', help: HELP.acct.group, hint: 'Leave empty to use the account type.' }].filter(Boolean);
   const box = editor(a ? 'Edit account' : 'Add an account', fields, base, async v => {
     const { open, date, counts, ...set } = v; set.skip = !counts;
+    if (!a && open !== null && !date) return NO_DAY;
     if (H.accts.some(x => x !== a && !x.closed && x.name.toLowerCase() === v.name.toLowerCase())) return 'Another account already has that name.';
     if (a) { await db.save([{ id: a.id, set }], 'Account changed'); toast('Saved', 'Undo', () => db.undo()); return; }
     const rec = add('acct', { ...set, order: H.accts.length });
@@ -56,6 +64,11 @@ export function editAcct(a) {
   // Picking a type sets the usual switches for it, which can still be changed.
   const f = box.box.querySelector('form').elements;
   f.kind.addEventListener('change', () => { const k = kindDefaults(f.kind.value); for (const n in k) if (f[n].checked !== k[n]) f[n].click(); });
+  if (a) return;
+  // Today is right for a house or savings read just now. For an account that follows imports it usually is not, so the
+  // day starts empty there and has to be chosen.
+  let chosen = false; f.date.addEventListener('input', () => { chosen = true; });
+  f.live.addEventListener('change', () => { if (!chosen) f.date.value = f.live.checked ? '' : d; });
 }
 function closeAcct(a) {
   editor('Close this account?', [{ k: 'closed', label: 'Closed on', type: 'date', help: HELP.acct.closed, required: true }], { closed: today() }, async v => { await db.save([{ id: a.id, set: v }], 'Account closed'); toast(`${a.name} closed`, 'Undo', () => db.undo()); location.hash = '#/accounts'; },
@@ -66,7 +79,7 @@ function deleteAcct(a) {
   if (used) { ask('This account has transactions', `${a.name} has ${used.toLocaleString('en-US')} transactions, so deleting it would break past months. Closing it hides it and keeps the history.`, 'Close it instead', () => closeAcct(a)); return; }
   ask(`Delete ${a.name}?`, 'It has no transactions. Its typed balances go with it, and past net worth changes to match.', 'Delete', async () => { await db.save([{ id: a.id, set: { del: true } }, ...db.h.bals.filter(b => b.acct === a.id).map(b => ({ id: b.id, set: { del: true } }))], 'Account deleted'); location.hash = '#/accounts'; toast('Account deleted', 'Undo', () => db.undo()); }, true);
 }
-const editBal = (a, b) => editor(b ? 'Change this balance' : 'Add a balance', [{ k: 'date', label: 'At the end of', type: 'date', required: true, props: { max: today() } }, { k: 'cents', label: a.owed ? 'Amount owed' : 'Balance', type: 'money', negative: true, required: true }], b || { date: today() }, async v => {
+const editBal = (a, b) => editor(b ? 'Change this balance' : 'Add a balance', [{ k: 'date', label: 'At the end of', type: 'date', required: true, help: HELP.acct.date, hint: () => whichDay(a), props: { max: today() } }, { k: 'cents', label: a.owed ? 'Amount owed' : 'Balance', type: 'money', negative: true, required: true, help: HELP.acct.open, hint: () => whichBalance(a) }], b || { date: a.live ? '' : today() }, async v => {
   const same = db.h.bals.find(x => x.acct === a.id && x.date === v.date && x !== b);
   await db.save(same && !b ? [{ id: same.id, set: v }] : [b ? { id: b.id, set: v } : add('bal', { acct: a.id, ...v }), ...(same ? [{ id: same.id, set: { del: true } }] : [])], 'Balance saved');
 }, { remove: b && (() => db.save([{ id: b.id, set: { del: true } }], 'Balance deleted')) });
@@ -100,7 +113,7 @@ export function quickEntry() {
     inputs.push(el);
     return h('li', { class: 'row' }, h('label', { class: 'l' }, a.name + (a.owed ? ' (owed)' : ''), diff), el);
   };
-  return h('div', null, crumbs('Accounts', '#/accounts'), head('Enter balances'), h('section', { class: 'panel stack narrow' }, h('p', { class: 'soft prose' }, 'Enter moves to the next one. Leave a line empty to keep its last value.'),
-    field({ k: 'date', label: 'Balances at the end of', type: 'date', help: HELP.acct.entry, props: { max: d } }, date, el => { view.entryDate = el.value || null; view.redraw(); }).wrap, field({ k: 'live', label: 'Show accounts that update from imports too', type: 'check', help: HELP.acct.entryLive, hint: 'Use this to set one right from a statement.' }, view.entryLive, el => { view.entryLive = el.checked; view.redraw(); }).wrap,
+  return h('div', null, crumbs('Accounts', '#/accounts'), head('Enter balances'), h('section', { class: 'panel stack narrow' }, h('p', { class: 'soft prose' }, 'If the bank shows two balances, use Current, not Available. Enter moves to the next one. Leave a line empty to keep its last value.'),
+    field({ k: 'date', label: 'Balances at the end of', type: 'date', help: HELP.acct.entry, props: { max: d } }, date, el => { view.entryDate = el.value || null; view.redraw(); }).wrap, field({ k: 'live', label: 'Show accounts that update from imports too', type: 'check', help: HELP.acct.entryLive, hint: view.entryLive ? 'For checking and cards, set the date above to the newest posted transaction on the bank\'s list, not today, and leave pending ones out.' : 'Use this to set one right from a statement.' }, view.entryLive, el => { view.entryLive = el.checked; view.redraw(); }).wrap,
     list.length ? rows(list.map(line)) : h('p', null, 'Every account updates from imports, so there is nothing to type.'), btn('Save balances', save, 'main')));
 }

@@ -55,6 +55,7 @@ export function meter(spent, budget) {
 
 // ---------- fields ----------
 // spec: { k, label, type, options, hint, help, required, min, show(values), props }
+// A hint may be a function of the form's values, for words that depend on another field.
 // type: text, money (cents), percent, number, date, select, check, area, email, password
 export function field(spec, value, onchange) {
   const { k, label, type = 'text', options, hint, help } = spec, common = { name: k, 'aria-describedby': hint ? 'h-' + k : null, ...spec.props };
@@ -65,11 +66,11 @@ export function field(spec, value, onchange) {
   else el = h('input', { type: { money: 'text', percent: 'text', number: 'text' }[type] || type, inputmode: { money: 'decimal', percent: 'decimal', number: 'numeric' }[type], class: type === 'money' ? 'money' : null, autocomplete: 'off', ...common,
     value: type === 'money' ? plain(value) : value == null ? '' : String(value) });
   if (onchange) el.addEventListener(type === 'select' || type === 'check' || type === 'date' ? 'change' : 'input', () => onchange(el));
-  const tip = hint && h('span', { class: 'hint', id: 'h-' + k }, hint);
+  const tip = hint && h('span', { class: 'hint', id: 'h-' + k }, typeof hint === 'function' ? '' : hint);
   const ticked = type === 'check' && h('label', { class: 'tick' }, el, h('span', null, label));
   if (help && !ticked) el.id = 'field-' + (++made);
   const wrap = ticked ? h('div', { class: 'f' }, help ? asked(ticked, label, help) : ticked, tip) : help ? h('div', { class: 'f' }, asked(h('label', { class: 'lab', htmlFor: el.id }, h('span', null, label)), label, help), el, tip) : h('div', { class: 'f' }, h('label', { class: 'lab' }, h('span', null, label), el), tip);
-  return { wrap, el, spec, read() {
+  return { wrap, el, spec, tip, read() {
     const v = el.value.trim();
     if (type === 'check') return { value: el.checked };
     if (!v) return spec.required ? { error: `Fill in ${label.toLowerCase()}.` } : { value: type === 'money' || type === 'percent' || type === 'number' ? null : '' };
@@ -100,7 +101,7 @@ export function editor(title, fields, values, onsave, { save = 'Save', remove, r
   return dialog(title, close => {
     const cur = { ...values }, err = h('p', { class: 'error', role: 'alert', hidden: true });
     const made = fields.map(f => field(f, values[f.k], el => { cur[f.k] = f.type === 'check' ? el.checked : el.value; show(); }));
-    const show = () => made.forEach(m => { if (m.spec.show) m.wrap.hidden = !m.spec.show(cur); });
+    const show = () => made.forEach(m => { if (m.spec.show) m.wrap.hidden = !m.spec.show(cur); if (typeof m.spec.hint === 'function') m.tip.textContent = m.spec.hint(cur); });
     const fail = m => { err.textContent = m; err.hidden = false; };
     const form = h('form', { novalidate: true, class: 'stack', onsubmit: async e => {
       e.preventDefault(); err.hidden = true;
