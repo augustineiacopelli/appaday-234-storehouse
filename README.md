@@ -214,5 +214,5 @@ node tests/rules.test.mjs firestore.jar    the rules and two-device sync, on Goo
 - One household for each browser. One currency, US dollars.
 - Every AppADay app shares one web address, which is why the household is encrypted with your passphrase.
 - Clearing the browser's data removes the household from that device. Save a backup, or share it.
-- Tested so far in Chrome with sample data, and against Google's Firestore emulator and stand-ins for Apps Script. Not yet tested: Google sign-in on a real iPhone, two real phones, and the email in real inboxes.
+- Tested so far in Chrome with sample data, and against Google's Firestore emulator and stand-ins for Apps Script. Not yet tested: Google sign-in on a real iPhone, two real phones, the script on a real Google account, the email in real inboxes, Claude reading a real screenshot, PDF statements from real banks, and Safari.
 - It is a tool for keeping track, not financial advice.
