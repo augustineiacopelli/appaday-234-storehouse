@@ -76,12 +76,14 @@ export function notes() {
 // the page changes, locks or closes.
 export function statement() {
   const H = db.h, B = bal(), d = today(), date = view.stDate || d, open = H.accts.filter(a => !(a.closed && a.closed <= date) && B.on(a.id, date) !== null), own = open.filter(a => !a.owed), owe = open.filter(a => a.owed), sum = l => l.reduce((s, a) => s + B.on(a.id, date), 0), v = versionOn(H.plans, date);
+  const absent = H.accts.filter(a => !(a.closed && a.closed <= date) && B.start(a.id) > date);
   const people = H.people.length ? H.people : [{ name: '' }], section = (title, list, total) => h('section', { class: 'panel' }, h('h2', null, title), rows(list.map(a => row(a.name, usd(B.on(a.id, date)), [KINDS[a.kind], a.owed && a.rate > 0 && `${a.rate}% interest`, a.owed && a.payment && `${usd(a.payment)} a month`].filter(Boolean).join(', '))), row(total, usd(sum(list)), null, 'total')));
   const ssn = h('div', { class: 'pair' }, people.map(p => h('label', { class: 'lab' }, h('span', null, `Social Security number${p.name ? `, ${p.name}` : ''}`), h('input', { type: 'text', inputmode: 'numeric', autocomplete: 'off', 'data-ssn': true, 'data-lpignore': 'true', 'data-1p-ignore': true, spellcheck: 'false' }))));
   const clear = () => ssn.querySelectorAll('input').forEach(i => { i.value = ''; });
   window.addEventListener('pagehide', clear, { once: true });
   return h('div', null, crumbs('More', '#/more'), head('Personal financial statement', btn('Print', () => { print(); clear(); }, 'main small no-print')),
     h('section', { class: 'panel stack' }, h('p', null, h('b', null, H.set.household)), h('p', null, people.map(p => p.name).filter(Boolean).join(' and '), `${people[0].name ? ', a' : 'A'}s of ${fullDate(date)}`), h('div', { class: 'no-print' }, field({ k: 'date', label: 'Date of the statement', type: 'date', props: { max: d } }, date, el => { view.stDate = el.value || null; view.redraw(); }).wrap), ssn, h('p', { class: 'soft no-print' }, 'Type these only when you are ready to print. They are never saved, synced or sent, and they clear after printing or when you leave this page.')),
+    absent.length > 0 && h('section', { class: 'panel no-print' }, h('p', { class: 'warn' }, `Left out, because Storehouse has no balance for ${absent.length === 1 ? 'it' : 'them'} as early as ${fullDate(date)}: ${absent.map(a => a.name).join(', ')}. Add one on the account's page to include ${absent.length === 1 ? 'it' : 'them'}.`)),
     section('What we own', own, 'Total owned'), section('What we owe', owe, 'Total owed'), h('section', { class: 'panel' }, rows(row('Net worth', usd(sum(own) - sum(owe)), null, 'total'), v && row('Yearly take-home pay', usd(v.income), 'From the budget plan'), row('Monthly debt payments', usd(owe.reduce((s, a) => s + (a.payment || 0), 0))))),
     h('p', { style: 'padding:24px 16px' }, 'Signature ______________________________   Date ______________'));
 }

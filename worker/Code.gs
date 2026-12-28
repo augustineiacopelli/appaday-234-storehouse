@@ -306,11 +306,22 @@ function balances(h) {
       const moved = total(x, date) - total(x, e.date);
       return e.cents + (x.a.owed ? -moved : moved);
     },
-    net(date) {
+    // The day of an account's first balance, or ''.
+    start(id) { const x = byAcct[id]; return x && x.entries.length ? x.entries[0].date : ''; },
+    // What an account held on a day before its first balance: that balance, less what its transactions moved in between.
+    before(id, date) {
+      const x = byAcct[id], e = x && x.entries[0];
+      if (!e) return null;
+      const moved = x.a.live ? total(x, e.date) - total(x, date) : 0;
+      return e.cents - (x.a.owed ? -moved : moved);
+    },
+    // early: accounts to count before their first balance too.
+    net(date, early) {
       let assets = 0, debts = 0, any = false;
       h.accts.forEach(a => {
         if (a.closed && a.closed <= date || a.skip) return;
-        const b = api.on(a.id, date);
+        let b = api.on(a.id, date);
+        if (b === null && early && early.has(a.id)) b = api.before(a.id, date);
         if (b === null) return;
         any = true;
         if (a.owed) debts += b; else assets += b;
@@ -332,20 +343,39 @@ function balances(h) {
   return api;
 }
 
+// An account's first balance only says when somebody typed it, not when the account began. So on the day after the
+// history ends, its last total decides which of the accounts first entered later were already in it: those typed within
+// a month of moving in, together, and any later one that closes most of its own size of the gap.
+function alreadyThere(h, bal, day, total) {
+  const late = h.accts.filter(a => !a.skip && !(a.closed && a.closed <= day)).map(a => ({ id: a.id, first: bal.start(a.id), v: (bal.before(a.id, day) || 0) * (a.owed ? -1 : 1) })).filter(x => x.first > day);
+  const now = bal.net(day), near = late.filter(x => x.first <= addDays(day, 31)), sum = near.reduce((s, x) => s + x.v, 0), ids = new Set();
+  let gap = total - (now ? now.net : 0);
+  if (Math.abs(gap - sum) < Math.abs(gap)) { gap -= sum; near.forEach(x => ids.add(x.id)); }
+  late.filter(x => !near.includes(x)).sort((p, q) => Math.abs(q.v) - Math.abs(p.v)).forEach(x => { if (Math.abs(gap) - Math.abs(gap - x.v) > Math.abs(x.v) / 2) { gap -= x.v; ids.add(x.id); } });
+  return ids;
+}
+// With no history to go by, net worth starts once the accounts that make up most of it are in. Otherwise a year of
+// imported checking followed by a first evening of typing in the house and savings would look like a windfall.
+function wholeFrom(h, bal, to) {
+  const days = [...new Set(h.accts.filter(a => !a.skip).map(a => bal.start(a.id)).filter(d => d && d <= to))].sort().reverse(), first = bal.first();
+  // The jump is what the day did to the total, so a house bought with a loan and savings is not one.
+  return days.find(d => { const w = bal.net(d), was = bal.net(addDays(d, -1)); return w && was && Math.abs(w.net - was.net) > Math.abs(w.net) / 2; }) || first;
+}
+
 // Net worth by day: history brought in from before Storehouse up to its last day, then calculated.
 function netSeries(h, bal, from, to) {
   const old = {};
   let last = '', first = '';
   h.hists.forEach(r => { for (const d in r.days) { const day = `${r.month}-${d}`; old[day] = r.days[d][0]; if (day > last) last = day; if (!first || day < first) first = day; } });
-  const start = first || bal.first();
+  const start = first || wholeFrom(h, bal, to);
   if (!start) return [];
-  const out = [];
+  const out = [], early = last && last < to ? alreadyThere(h, bal, addDays(last, 1), old[last]) : new Set();
   let carry = null;
   if (first && from > first) for (let d = from; d >= first; d = addDays(d, -1)) if (d in old) { carry = old[d]; break; }
   for (let n = dayNum(from > start ? from : start), end = dayNum(to); n <= end; n++) {
     const d = dayStr(n);
     if (d <= last) { if (d in old) carry = old[d]; if (carry !== null) out.push({ date: d, net: carry }); }
-    else { const w = bal.net(d); if (w) out.push({ date: d, net: w.net }); }
+    else { const w = bal.net(d, early); if (w) out.push({ date: d, net: w.net }); }
   }
   return out;
 }
