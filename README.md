@@ -102,6 +102,12 @@ A rule gives new transactions a category by itself. Open a transaction and choos
 
 That matters when a bank writes only "Transfer" or "Withdrawal" for very different things. Made from a line like that, a rule starts with its amount, direction and account filled in. The form shows what the rule matches before you save it. A new rule is placed behind any that cover a special case of it, so a general rule does not take over from a precise one.
 
+### The right account
+
+Two accounts at one bank often send files that look the same. Storehouse compares the file with what each account already has, the same amounts on the same days and any balance that agrees, and picks an account only when one clearly fits. Otherwise it asks. If you choose an account whose own transactions on those days do not match, it says so before anything is added, and names the one that does match.
+
+Added to the wrong account anyway? **Import** lists the last few imports. **Undo this import** takes out everything it added and puts back any balance it replaced.
+
 ### The same thing twice
 
 Repeats in a file are skipped. So is a transaction the bank now words differently, when the day, the amount and the account are the same and one description is the other cut short. The import page lists those, and can add one anyway. Two purchases of the same amount on one day still count as two.

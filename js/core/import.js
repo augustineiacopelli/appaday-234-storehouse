@@ -212,6 +212,28 @@ export function gapBefore(rows, stored) {
   return { from: last.date, to: first.date, sure: known };
 }
 
+// Does a file belong to this account? 'yes', 'no', or '' when there is not enough to tell. txns: what the account has
+// from files, in date order. bals: balances entered for it. Two accounts at one bank share a layout, so the layout alone
+// says nothing. The same rows on the same days do, and so does a balance that agrees to the cent.
+export function accountFit(rows, txns, bals = []) {
+  const mine = rows.filter(r => !r.pending && !r.skip && r.date && r.amt != null), had = txns.filter(t => t.src !== 'hand' && !t.del);
+  if (!mine.length) return { fit: '', same: 0, of: 0 };
+  const from = mine[0].date, to = mine[mine.length - 1].date, close = {}; mine.forEach(r => { if (r.bal != null) close[r.date] = r.bal; });
+  const days = Object.keys(close).sort(), at = d => { let v = null; for (const x of days) { if (x > d) break; v = close[x]; } return v; };
+  const known = bals.filter(b => b.date >= from && Math.abs(b.cents) >= 100 && days.length), agree = known.filter(b => at(b.date) === b.cents).length;
+  let same = 0, exact = 0, of = 0;
+  if (had.length) {
+    const a = from > had[0].date ? from : had[0].date, b = to < had[had.length - 1].date ? to : had[had.length - 1].date, pile = {}, inside = had.filter(t => t.date >= a && t.date <= b), key = t => t.date + '|' + t.amt;
+    inside.forEach(t => { (pile[key(t)] = pile[key(t)] || []).push(t); });
+    const arriving = mine.filter(r => r.date >= a && r.date <= b); of = Math.min(inside.length, arriving.length);
+    arriving.forEach(r => { const l = pile[key(r)]; if (l && l.length) { const t = l.pop(); same++; if (r.bal != null && t.bal === r.bal) exact++; } });
+    // Or it carries straight on from the newest row here.
+    const last = had[had.length - 1], next = mine.find(r => r.date > last.date); if (next && last.bal != null && next.bal != null && next === mine[0] && last.bal + next.amt === next.bal) exact++;
+  }
+  const fit = exact || agree > 1 || agree && known.length < 4 || same > 2 && same >= of * 0.6 ? 'yes' : of > 4 && same < of * 0.2 ? 'no' : '';
+  return { fit, same, of };
+}
+
 // The first day an import takes rows from, or '' for all of them. days is the household's limit, counted back from today.
 // When the last import into this account is older than that, it reaches back to it, so a month away skips nothing.
 // What came from a spreadsheet or was typed says nothing about where a download left off.

@@ -98,6 +98,13 @@ await t('days left out between two downloads', () => {
   eq(I.gapBefore(r('2026-12-20', -500, 4500), was), null, 'the balance carries on'); eq(I.gapBefore(r('2026-12-11', -500, 4000), was), { from: '2026-12-10', to: '2026-12-11', sure: true });
   eq(I.gapBefore(r('2026-12-13', -500), was), { from: '2026-12-10', to: '2026-12-13', sure: false }); eq(I.gapBefore(r('2026-12-11', -500), was), null); eq(I.gapBefore(r('2026-12-09', -500), was), null); eq(I.gapBefore(r('2026-12-20', -5), []), null);
 });
+await t('which account a file belongs to', () => {
+  const day = n => `2026-0${1 + Math.floor(n / 28)}-${String(1 + n % 28).padStart(2, '0')}`, R = (n, amt, bal) => ({ date: day(n), desc: 'x', amt, bal }), list = (k, m, bal) => Array.from({ length: k }, (_, i) => R(i, m * (i + 1), bal == null ? null : bal + i)), fit = (...x) => I.accountFit(...x).fit;
+  eq(I.accountFit(list(10, -3), list(10, -3)), { fit: 'yes', same: 10, of: 10 }); eq(I.accountFit(list(10, 5), list(80, -3)), { fit: 'no', same: 0, of: 10 }, 'another account over the same days'); eq(fit(list(10, 3), list(10, -3)), 'no', 'the other side of a transfer is not the same row');
+  eq(fit(list(3, 5), list(80, -3)), '', 'too few to say'); eq(fit(list(10, 5), []), ''); eq(fit([], list(3, 1)), ''); eq(fit(list(10, 5), list(10, -3).map(t => ({ ...t, src: 'hand' }))), '', 'typed ones do not count'); eq(fit(list(10, 5), list(10, -3).map(t => ({ ...t, del: true }))), '');
+  eq(fit([R(5, -100, 900)], [R(4, -1, 1000)]), 'yes', 'carries straight on'); eq(fit([R(5, -100, 901)], [R(4, -1, 1000)]), ''); eq(fit([R(4, -1, 1000)], [R(4, -1, 1000)]), 'yes', 'one row with the same balance');
+  const b = (n, cents) => ({ date: day(n), cents }), saved = list(10, 5, 5000); eq(fit(saved, [], [b(9, 5009)]), 'yes', 'a typed balance that agrees'); eq(fit(saved, [], [b(9, 5010)]), ''); eq(fit(saved, list(80, -3), [b(9, 1)]), 'no'); eq(fit(saved, [], [b(20, 5009), b(3, 5003), b(4, 7), b(5, 7), b(6, 7)]), 'yes'); eq(fit(list(10, 5), [], [b(9, 5009)]), '');
+});
 await t('how far back an import goes', () => {
   const t = (date, more) => ({ date, ...more }), T = '2026-12-28'; eq(I.importFrom(0, T, []), ''); eq(I.importFrom(undefined, T, []), ''); eq(I.importFrom(30, T, []), '2026-11-28');
   eq(I.importFrom(30, T, [t('2026-12-20', { batch: 'x' })]), '2026-11-28'); eq(I.importFrom(30, T, [t('2026-10-03', { batch: 'x' }), t('2026-11-01', {})]), '2026-10-03', 'picks up where the last import ended'); eq(I.importFrom(30, T, [t('2024-05-01', { src: 'xls' })]), '2026-11-28', 'a spreadsheet does not pull in years');
