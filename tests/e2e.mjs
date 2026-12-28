@@ -388,6 +388,18 @@ await t('a scan, a long capture, a workbook, and a pasted picture', async () => 
   await p.setViewportSize({ width: 375, height: 812 }); eq(await p.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0); eq(await p.locator('main button').evaluateAll(l => l.filter(b => b.getBoundingClientRect().height < 43.5).map(b => b.textContent)), []); await tap(p, 'Cancel');
 });
 });
+await part('start', async () => {
+await t('a file that cannot load is asked for again, then explained, and the household is still there after', async () => {
+  const q = await open(), first = []; await tap(q, /Start my own/); await q.getByLabel('Choose a passphrase').fill(PASS); await q.getByLabel('Type it again').fill(PASS); await tap(q, 'Create it'); await q.waitForSelector('.nav'); await go(q, 'accounts'); await tap(q, 'Add an account'); const d = q.locator('dialog'); await d.getByLabel('Name', { exact: true }).fill('Jar'); await d.locator('[name=kind]').selectOption('cash'); await d.getByLabel(/^Balance now/).fill('25'); await d.getByRole('button', { name: 'Add account', exact: true }).click(); await d.waitFor({ state: 'detached' }); await q.waitForTimeout(300);
+  let bad = 'old', loads = 0; await q.route(u => u.pathname.endsWith('/js/ui/parts.js'), r => { loads++; return bad === 'old' ? r.fulfill({ status: 200, contentType: 'text/javascript', body: 'export const h = 1;' }) : bad ? r.fulfill({ status: 404, body: '' }) : r.continue(); });
+  const heading = q.getByRole('heading', { name: 'Storehouse has not opened yet' }), unlock = async () => { await q.locator('input[type=password]').fill(PASS); await q.keyboard.press('Enter'); await q.waitForSelector('.nav'); eq((await state(q)).net, 2500); };
+  await q.reload(); await heading.waitFor(); ok(loads >= 3, 'asked again by itself once'); const text = await q.locator('#app').innerText(); ok(text.includes('on this device is still there') && text.includes('does not provide an export') && text.includes('Do not clear')); eq(await q.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0); if (process.env.SHOTS) await q.screenshot({ path: process.env.SHOTS + '/stuck.png' });
+  bad = 'gone'; await tap(q, 'Try again'); await q.waitForFunction(() => document.body.innerText.includes('answered 404')); bad = ''; await tap(q, 'Try again'); await unlock();
+  // One bad copy, right again on the second asking: nobody has to do anything.
+  let once = true; await q.unroute(() => true).catch(() => {}); await q.route(u => u.pathname.endsWith('/js/ui/home.js'), r => { const f = once; once = false; return f ? r.fulfill({ status: 200, contentType: 'text/javascript', body: 'export {};' }) : r.continue(); }); await q.waitForTimeout(700); await q.reload(); await unlock();
+  first.push(...problems.splice(0)); ok(first.length && first.every(x => /does not provide an export|404/.test(x)), first.join()); await q.context().close();
+});
+});
 eq(problems, []); eq(outside, []);
 await browser.close(); server.close();
 done('browser' + (PART && ', ' + PART));

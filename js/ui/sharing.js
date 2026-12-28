@@ -80,7 +80,7 @@ export function sharing() {
 
   const conf = h('textarea', { 'aria-label': 'Firebase settings block', placeholder: 'const firebaseConfig = { ... };' }), who = h('textarea', { 'aria-label': 'Approved addresses, one on each line', value: (s.emails || []).join('\n') }), rulesBox = h('pre', { class: 'code', tabindex: 0 }, 'Loading...'), site = location.hostname;
   let rules = '';
-  if (s.config && s.emails.length) fetch('rules/firestore.rules').then(r => r.text()).then(t => { rules = rulesText(t, s.emails); rulesBox.textContent = rules; }).catch(() => { rulesBox.textContent = 'The rules could not be loaded. Check your connection.'; });
+  if (s.config && s.emails.length) fetch('rules/firestore.rules', { cache: 'no-cache' }).then(r => r.text()).then(t => { rules = rulesText(t, s.emails); rulesBox.textContent = rules; }).catch(() => { rulesBox.textContent = 'The rules could not be loaded. Check your connection.'; });
   const P = s.config && s.config.projectId, all = passed(s, 'anon') && passed(s, 'owner') && passed(s, 'stranger');
   return h('div', null, crumbs('Settings', '#/settings'), head('Sharing'),
     panel('Share the household between your devices', 'Your data goes into a free Firebase project that you own. Only the Google accounts you approve can open it. Nobody else, including whoever made Storehouse, ever sees it. Plan on 15 to 20 minutes, once.', h('p', null, guide('share-with-a-spouse', 'Read the full guide'))),

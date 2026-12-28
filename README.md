@@ -205,7 +205,7 @@ Storehouse reads Excel files. In Google Sheets, choose File, Download, Microsoft
 
 ## Code map
 
-Plain JavaScript modules, with no framework, no build step and nothing to install.
+Plain JavaScript modules, with no framework, no build step and nothing to install. After changing a file in `js/` or `css/`, run `node tools/stamp.mjs`. It gives each file an address that changes with its contents, so a browser never mixes old and new files after an update.
 
 | Folder | What is in it |
 |---|---|

@@ -62,4 +62,4 @@ export function buildSample(s, today) {
   s.pay.forEach(([every, start, name, amt, cat]) => add('bill', { name, amt, acct: 'checking', cat: 'c-' + cat, every: '2week', next: dayStr(dayNum(today) - ((dayNum(today) - dayNum(start)) % every + every) % every), until: '', auto: true }));
   return out;
 }
-export const loadSample = async () => (await fetch('sample/harper.json')).json();
+export const loadSample = async () => (await fetch('sample/harper.json', { cache: 'no-cache' })).json();
