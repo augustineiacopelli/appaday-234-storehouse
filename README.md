@@ -72,7 +72,7 @@ These are the same steps the app shows under Settings, Setup steps. Do them in a
 
 1. **Add the people.** So accounts and spending limits can belong to someone.
 2. **Add accounts and balances.** Checking and cards first. Add savings, loans and the house for net worth. If the bank shows two balances, use Current (or Posted), not Available, and date it to the newest posted transaction. To see balances for older months too, add one from an old statement on the account's page.
-3. **Look over the categories.** A starter set is ready. Rename, add or remove what does not fit.
+3. **Look over the categories.** A list is already here. Rename, add or remove what does not fit.
 4. **Import a bank file.** Look for "download transactions" or "export" on your bank's website. A few months of history makes everything else better. Storehouse remembers each bank's layout.
 5. **Make a budget plan.** It can suggest amounts from what you just imported.
 6. **Move in from a spreadsheet** (optional). See [Moving from a spreadsheet](#moving-from-a-spreadsheet).

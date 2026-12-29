@@ -143,6 +143,8 @@ core.ledger = (function () {
 // A split is parts of one transaction, so nothing is ever counted twice.
 const isSplit = t => !!(t.parts && t.parts.length);
 const splitOk = t => !isSplit(t) || t.parts.reduce((s, p) => s + p.amt, 0) === t.amt;
+// A category that only says nobody chose one, as spreadsheets like to have. Rows in it still need a real one.
+const isPlaceholder = name => /^(un-?categori[sz]ed|not categori[sz]ed|no category|needs? (a )?category|to be categori[sz]ed|unassigned|\?+)$/i.test(String(name || '').trim());
 // Until a split adds up, the whole amount counts as uncategorized.
 const partsOf = t => (!isSplit(t) ? [{ cat: t.cat || '', amt: t.amt }] : splitOk(t) ? t.parts : [{ cat: '', amt: t.amt }]);
 
@@ -155,7 +157,7 @@ function netByCat(txns, a, b) {
   }
   return out;
 }
-return { isSplit, splitOk, partsOf, netByCat };
+return { isSplit, splitOk, isPlaceholder, partsOf, netByCat };
 })();
 
 // js/core/budget.js
@@ -708,7 +710,7 @@ return { sameWords, sameSpot, copies, dropCopy };
 // js/core/review.js
 core.review = (function () {
   const { addDays, dayNum } = core.dates;
-  const { isSplit, partsOf, splitOk } = core.ledger;
+  const { isPlaceholder, isSplit, partsOf, splitOk } = core.ledger;
   const { matches } = core.rules;
   const { copies } = core.copies;
 // The to-do list for the ledger: things that are wrong, then things worth a look. Also spending flags and goals.
@@ -728,6 +730,7 @@ function review(h, today) {
     const cats = partsOf(t).map(p => p.cat);
     if (cats.some(c => !c)) { add(t, 'No category', true); continue; }
     if (cats.some(c => !h.cat[c])) { add(t, 'Its category no longer exists', true); continue; }
+    const vague = cats.find(c => isPlaceholder(h.cat[c].name)); if (vague) { add(t, `Still in "${h.cat[vague].name}"`, true); continue; }
     if (partsOf(t).some(p => h.cat[p.cat].kind === 'income' && p.amt < 0)) { add(t, 'Income category on money out', true); continue; }
     if (t.date < recent || t.ok) continue;
     const kind = h.cat[cats[0]].kind, owed = h.acct[t.acct] && h.acct[t.acct].owed;

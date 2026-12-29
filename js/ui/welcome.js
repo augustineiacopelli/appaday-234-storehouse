@@ -18,7 +18,7 @@ import { startTour } from './tour.js';
 export const SETUP = [
   { id: 'people', name: 'Add the people', why: 'So accounts and spending limits can belong to someone.', href: '#/people', done: H => H.people.length > 0 },
   { id: 'accounts', name: 'Add accounts and balances', why: 'Checking and cards first. Add savings, loans and the house for net worth.', href: '#/accounts', done: H => H.accts.length > 0 },
-  { id: 'categories', name: 'Look over the categories', why: 'A starter set is ready. Rename, add or remove what does not fit.', href: '#/categories' },
+  { id: 'categories', name: 'Look over the categories', why: 'A list is already here. Rename, add or remove what does not fit.', href: '#/categories' },
   { id: 'import', name: 'Import a bank file', why: 'A few months of history makes everything else better.', href: '#/import', done: H => H.txns.length > 0 },
   { id: 'plan', name: 'Make a budget plan', why: 'It can suggest amounts from what you just imported.', href: '#/plan', done: H => H.plans.length > 0 },
   { id: 'movein', name: 'Move in from a spreadsheet', why: 'Bring years of history from Excel or Google Sheets.', href: '#/movein', optional: true },

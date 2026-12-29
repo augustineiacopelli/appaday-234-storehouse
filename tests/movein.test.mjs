@@ -56,6 +56,11 @@ await t('accounts, categories, plans, people and history arrive', () => {
   ok(!H.cats.some(c => c.name === 'Property tax')); eq(H.cats.find(c => c.name === 'Paycheck').kind, 'income'); eq(H.people.map(p => p.name), ['Jo']); eq(H.hists[0].days['30'], [310000, 210000]);
   ok(!JSON.stringify(moved).includes('4821') && !JSON.stringify(moved).includes('"extra"') && !JSON.stringify(moved).includes('"from"'));
 });
+await t('a spreadsheet\'s Uncategorized is not a category, and no starter group is left empty', () => {
+  ok(H.groups.length > 0 && H.groups.every(g => H.cats.some(c => c.group === g.id)), H.groups.map(g => g.name).join());
+  const plan = PLAN.concat([['Uncategorized', '', 'Discretionary', 0.01, 0.01], ['Dining out', 'Meals', 'Discretionary', 0.02, 0.02]]).map(r => (r[0] === 'Groceries' ? ['Groceries', 'Meals', ...r.slice(2)] : r)), tx = TX.concat([[serial('2026-11-02'), '', 'MYSTERY', 9, '', '', 'Uncategorized', 'Big Card', '']]);
+  const m = household(apply(base, buildMove(household(base), [read(tx), read(BALS), read(plan), income], MAP, { newId, today }))); eq(m.txns.find(x => x.desc === 'MYSTERY').cat, ''); ok(!m.cats.some(c => /uncat/i.test(c.name))); ok(m.groups.every(g => m.cats.some(c => c.group === g.id)), m.groups.map(g => g.name).join()); ok(!m.groups.some(g => g.name === 'Food') && m.groups.some(g => g.name === 'Meals'));
+});
 await t('an account that may already be here is pointed out, never joined by itself', () => {
   const at = (name, kind) => ({ id: name, t: 'acct', name, kind }), near = (name, kind, ...list) => (likeAcct({ name, kind }, list) || {}).name;
   eq(near('Family Checking', 'checking', at('Family Account (Plains Bank)', 'checking'), at('Blue Card', 'card')), 'Family Account (Plains Bank)'); eq(near('Rainy Day', 'savings', at('Kid Fund', 'savings')), undefined);

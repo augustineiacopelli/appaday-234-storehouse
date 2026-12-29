@@ -6,7 +6,7 @@ import { add, newId } from '../data/db.js';
 import { copyOf, readCopy } from '../data/worker.js';
 import { writeWorkbook } from '../core/xlsx.js';
 import { csv } from '../core/reports.js';
-import { isSplit, partsOf } from '../core/ledger.js';
+import { isPlaceholder, isSplit, partsOf } from '../core/ledger.js';
 import { acctName, catName } from '../core/household.js';
 import { goodEmail } from '../data/sync.js';
 import { THEMES, look, setLook } from './theme.js';
@@ -68,9 +68,9 @@ export function categories() {
     const swap = id => (id === c.id ? v.to : id), ch = H.txns.filter(t => t.cat === c.id || isSplit(t) && t.parts.some(p => p.cat === c.id)).map(t => ({ id: t.id, set: { cat: swap(t.cat), ...(isSplit(t) ? { parts: t.parts.map(p => ({ ...p, cat: swap(p.cat) })) } : {}) } }));
     await db.save([...ch, ...[...H.rules, ...H.bills].filter(r => r.cat === c.id).map(r => ({ id: r.id, set: { cat: v.to } })), { id: c.id, set: { del: true } }], 'Merged'); toast(`${ch.length} transactions moved`, 'Undo', () => db.undo());
   }, { save: 'Merge', intro: 'Its transactions, rules and bills move, and the category goes away. Check the plan amount afterward.' });
-  const list = items => rows(items.map(c => openRow(c.name, h('span', { class: 'soft' }, used[c.id] ? `${used[c.id].toLocaleString('en-US')} used` : ''), [c.kind === 'expense' && (c.type === 'committed' ? 'Committed' : 'Flexible'), c.roll && 'carries over', c.closed && 'retired'].filter(Boolean).join(', '), () => edit(c))));
+  const list = items => rows(items.map(c => openRow(c.name, h('span', { class: 'soft' }, used[c.id] ? `${used[c.id].toLocaleString('en-US')} used` : ''), [c.kind === 'expense' && (c.type === 'committed' ? 'Committed' : 'Flexible'), c.roll && 'carries over', c.closed && 'retired', isPlaceholder(c.name) && used[c.id] && 'Review asks for a real category for these'].filter(Boolean).join(', '), () => edit(c))));
   return h('div', null, crumbs('Settings', '#/settings'), head('Categories', btn('Add a category', () => edit(null), 'main small'), btn('Add a group', () => editGroup(null), 'small')), h('div', { class: 'cols' },
-    H.groups.map(g => h('section', { class: 'panel' }, h('div', { class: 'title' }, h('h2', null, g.name), linkBtn('Edit', () => editGroup(g), { 'aria-label': `Edit the group ${g.name}` })), list(H.cats.filter(c => c.kind === 'expense' && c.group === g.id)))),
+    H.groups.map(g => h('section', { class: 'panel' }, h('div', { class: 'title' }, h('h2', null, g.name), linkBtn('Edit', () => editGroup(g), { 'aria-label': `Edit the group ${g.name}` })), H.cats.some(c => c.kind === 'expense' && c.group === g.id) ? list(H.cats.filter(c => c.kind === 'expense' && c.group === g.id)) : h('p', { class: 'soft' }, 'Nothing is in this group. Edit it to delete it, or move a category here.'))),
     H.cats.some(c => c.kind === 'expense' && !H.groups.some(g => g.id === c.group)) && panel('No group', '', list(H.cats.filter(c => c.kind === 'expense' && !H.groups.some(g => g.id === c.group)))), panel('Income', '', list(H.cats.filter(c => c.kind === 'income'))), panel('Not spending', 'Moves between your own accounts and card payments. Left out of spending and income.', list(H.cats.filter(c => c.kind === 'transfer')))));
 }
 

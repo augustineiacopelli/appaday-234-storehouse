@@ -236,6 +236,8 @@ await t('review', () => {
   const h = household([...accts, ...cats, T(d, 'none', -1, 'chk', { cat: '' }), T('2026-02-01', 'old none', -2, 'chk', { cat: 'zz' }), T(d, 'split', -10, 'chk', { parts: [{ cat: 'g', amt: -4 }] }), T(d, 'inc', -3, 'chk', { cat: 'p' }), T(d, 'big', 60000), T(d, 'big ok', 70000, 'chk', { ok: true }), T(d, 'move', 50000, 'chk', { cat: 'x' }), T(d, 'card pay', 50000, 'card', { cat: 'x' }), T(d, 'twin a', -88), T(d, 'twin b', -88), T('2025-06-01', 'last year', -9, 'chk', { cat: '' })]);
   const r = V.review(h, '2026-06-25'); eq(r.filter(x => x.problem).map(x => x.txn.desc).sort(), ['inc', 'none', 'old none', 'split']); eq(r.filter(x => !x.problem).map(x => x.txn.desc).sort(), ['big', 'move', 'twin a', 'twin b']);
   eq(V.review(h, '2027-01-02').length, 0, 'a new year starts clean');
+  const v = V.review(household([...accts, ...cats, rec('cat', { id: 'u', name: 'Uncategorized', kind: 'expense' }), T(d, 'whole', -9, 'chk', { cat: 'u', ok: true }), T(d, 'part', -9, 'chk', { parts: [{ cat: 'g', amt: -4 }, { cat: 'u', amt: -5 }] }), T(d, 'fine', -8)]), '2026-06-25'); eq(v.map(x => [x.txn.desc, x.why, x.problem]).sort(), [['part', 'Still in "Uncategorized"', true], ['whole', 'Still in "Uncategorized"', true]]);
+  ok(['Uncategorised', ' No category', '??', 'Needs a category'].every(L.isPlaceholder) && !['Other', 'Other Income', 'Category', '', 'Unknown Lake Trip'].some(L.isPlaceholder));
 });
 await t('flags', () => {
   const h = household([rec('flag', { name: 'Coffee', patterns: ['cup', 'bean'], match: 'contains', yellow: 1000, red: 2000 }), T('2026-06-20', 'Corner Cup', -900), T('2026-06-21', 'Bean Bar', -300), T('2026-05-01', 'Bean Bar', -5000), T('2026-06-22', 'Bean refund', 100)]);

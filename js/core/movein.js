@@ -7,7 +7,7 @@ import { columnsReady, guessColumns, guessDateStyle, tableRows } from './import.
 import { monthStart, parseDate, yearStart } from './dates.js';
 import { toCents } from './money.js';
 import { budgetTable } from './budget.js';
-import { partsOf } from './ledger.js';
+import { isPlaceholder, partsOf } from './ledger.js';
 import { sameRule } from './rules.js';
 
 const text = v => String(v == null ? '' : v).replace(/&amp;/g, '&').trim().replace(/\s+/g, ' ');
@@ -210,7 +210,7 @@ export function buildMove(h, data, map, { newId, today, stored = h.txns }) {
   of('txn').forEach(d => d.rows.forEach(r => (r.parts || [r]).forEach(x => { const k = lower(x.cat); flow[k] = (flow[k] || 0) + x.amt; if (x.amt < 0) spent.add(k); })));
   const cat = (n, how = {}) => {
     const k = lower(n);
-    if (!k || (map.uncategorized || []).some(x => lower(x) === k)) return '';
+    if (!k || isPlaceholder(k) || (map.uncategorized || []).some(x => lower(x) === k)) return '';
     if (transfer && ((map.transfers || []).some(x => lower(x) === k) || /^(cash |internal )?transfers?$|^(credit )?card payments?$/i.test(k))) return transfer.id;
     if (!cats.has(k)) {
       // One nobody listed is income when it only ever brings money in.
@@ -280,6 +280,11 @@ export function buildMove(h, data, map, { newId, today, stored = h.txns }) {
   of('rules').forEach(d => d.rows.forEach(r => { if (!has(h.rules, x => x.pattern && sameRule(x, r))) add('rule', { ...r, cat: cat(r.cat) }); }));
   of('flags').forEach(d => d.rows.forEach(r => { if (!has(h.flags, x => x.patterns && lower(x.name) === lower(r.name))) add('flag', { ...r, person: person(r.person) }); }));
   of('notes').forEach(d => d.rows.forEach(r => { if (!has(h.notes, x => x.text === r.text)) add('note', r); }));
+  if (firstMove && lists) {
+    // Starter groups whose categories all went to the spreadsheet's own groups are left with nothing in them.
+    const at = new Map(h.cats.map(c => [c.id, c.group])), gone = new Set(); changes.forEach(({ id, set }) => { if (set.del) { at.delete(id); gone.add(id); } else if (set.t === 'cat' || at.has(id) && 'group' in set) at.set(id, set.group); });
+    const held = new Set(at.values()); h.groups.forEach(g => { if (/^g-/.test(g.id) && !gone.has(g.id) && !held.has(g.id)) changes.push({ id: g.id, set: { del: true } }); });
+  }
   if (unlisted.out.length) say(`These were on transactions but not in a category list, so they come in as flexible spending: ${unlisted.out.join(', ')}.`);
   if (unlisted.in.length) say(`These only ever brought money in, so they come in as income: ${unlisted.in.join(', ')}.`);
   return { changes, counts, notes };
@@ -342,7 +347,7 @@ export function compareSheet(h, bal, data, map, stored = h.txns) {
       if (c && c.kind === 'income') { const i = t.income.find(x => x.cat.id === c.id); actual(i ? i.got : 0, [c.id], 1); }
       else if (c && byCat[c.id]) { actual(byCat[c.id].spent, [c.id], -1); if (r.budget !== null && planned) put(area + ', budget', r.name, r.budget, byCat[c.id].budget - byCat[c.id].carry); }
       else if (g) { if (byGroup[g.id]) actual(byGroup[g.id].spent, byGroup[g.id].cats.map(x => x.cat.id), -1); }
-      else if (!SUMS.test(r.name) && (r.actual || r.budget) && !(map.uncategorized || []).some(x => lower(x) === lower(r.name)) && !unknown.includes(r.name)) unknown.push(r.name);
+      else if (!SUMS.test(r.name) && (r.actual || r.budget) && !isPlaceholder(r.name) && !(map.uncategorized || []).some(x => lower(x) === lower(r.name)) && !unknown.includes(r.name)) unknown.push(r.name);
     });
   }));
 

@@ -1,6 +1,6 @@
 // The to-do list for the ledger: things that are wrong, then things worth a look. Also spending flags and goals.
 import { addDays, dayNum } from './dates.js';
-import { isSplit, partsOf, splitOk } from './ledger.js';
+import { isPlaceholder, isSplit, partsOf, splitOk } from './ledger.js';
 import { matches } from './rules.js';
 import { copies } from './copies.js';
 
@@ -19,6 +19,7 @@ export function review(h, today) {
     const cats = partsOf(t).map(p => p.cat);
     if (cats.some(c => !c)) { add(t, 'No category', true); continue; }
     if (cats.some(c => !h.cat[c])) { add(t, 'Its category no longer exists', true); continue; }
+    const vague = cats.find(c => isPlaceholder(h.cat[c].name)); if (vague) { add(t, `Still in "${h.cat[vague].name}"`, true); continue; }
     if (partsOf(t).some(p => h.cat[p.cat].kind === 'income' && p.amt < 0)) { add(t, 'Income category on money out', true); continue; }
     if (t.date < recent || t.ok) continue;
     const kind = h.cat[cats[0]].kind, owed = h.acct[t.acct] && h.acct[t.acct].owed;
