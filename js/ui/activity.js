@@ -33,7 +33,9 @@ export function search(H, f) {
 }
 
 export function activity(args) {
-  const f = view.act = args && Object.keys(args).length ? { ...args, open: true } : view.act || {}, H = db.h, picked = view.picked || (view.picked = new Set());
+  // A link can bring its own filters. They are taken once and then belong to the person, so a redraw after a save does not put them back.
+  if (args && Object.keys(args).length) { view.act = { ...args, open: true }; view.actShown = 0; history.replaceState(history.state, '', '#/activity'); }
+  const f = view.act || (view.act = {}), H = db.h, picked = view.picked || (view.picked = new Set());
   const list = h('ul', { class: 'rows' }), count = h('p', { class: 'soft', role: 'status' }), more = h('div', { style: 'height:1px' }), bulk = h('div', { class: 'bulk', hidden: true });
   let found = [], shown = 0, day = '';
   const pick = view.picking ? { has: id => picked.has(id), toggle: (id, on) => { if (on) picked.add(id); else picked.delete(id); drawBulk(); } } : null;
@@ -68,6 +70,6 @@ export function activity(args) {
   run(view.actShown);
   return h('div', { class: view.picking ? 'picking' : null }, head('Activity', go('Import', '#/import', 'main small'), btn('Add', () => editTxn(null), 'small'), !view.picking && btn('Select', () => { view.picking = true; view.redraw(); }, 'small')),
     h('section', { class: 'panel' }, h('input', { type: 'search', 'aria-label': 'Search transactions', placeholder: 'Search a name, amount, date or note', value: f.q || '', oninput: e => { clearTimeout(wait); wait = setTimeout(() => set('q', e.target.value), 120); } }),
-      h('details', { open: on || f.open, ontoggle: e => { f.open = e.target.open; } }, h('summary', null, 'Filters'), h('div', { class: 'filters' }, pickers.map(p => field(p, f[p.k], el => set(p.k, el.value)).wrap)), on && linkBtn('Clear filters', () => { view.act = { open: true }; location.hash = '#/activity'; view.redraw(); })),
+      h('details', { open: f.open == null ? on : f.open, ontoggle: e => { f.open = e.target.open; } }, h('summary', null, 'Filters'), h('div', { class: 'filters' }, pickers.map(p => field(p, f[p.k], el => set(p.k, el.value)).wrap)), on && linkBtn('Clear filters', () => { view.act = { open: true }; location.hash = '#/activity'; view.redraw(); })),
       count, bulk, list, more));
 }
