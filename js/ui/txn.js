@@ -34,9 +34,8 @@ export function catSelect(props, options, onpick) {
 }
 export async function setCat(t, cat) {
   await db.save([{ id: t.id, set: { cat, parts: null } }], 'Category set');
-  const rule = matchRule(t, db.h.rules);
-  if (cat && (!rule || rule.cat !== cat)) toast(`${catName(db.h, cat)} for ${t.desc.slice(0, 30)}`, 'Always do this', () => ruleFrom(t, cat));
-  else toast('Category set', 'Undo', () => db.undo());
+  const rule = matchRule(t, db.h.rules), learn = cat && (!rule || rule.cat !== cat);
+  toast(`${cat ? catName(db.h, cat) : 'No category'} for ${t.desc.slice(0, 30)}`, [learn && ['Always do this', () => ruleFrom(t, cat)], ['Undo', () => db.undo()]].filter(Boolean));
 }
 export function txnRow(t, { showDate = true, showAcct = true, pick } = {}) {
   const H = db.h, bad = isSplit(t) && !splitOk(t);

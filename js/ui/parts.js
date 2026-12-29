@@ -124,11 +124,13 @@ export function ask(title, text, yes, onyes, danger) {
   dialog(title, close => h('div', { class: 'stack' }, typeof text === 'string' ? h('p', null, text) : text, h('div', { class: 'btns' }, btn(yes, () => { close(); onyes(); }, danger ? 'danger' : 'main'), btn('Cancel', close))));
 }
 let toastTimer = 0;
+// action: one label with what it does, or a list of [label, what it does].
 export function toast(text, action, onaction) {
+  const acts = Array.isArray(action) ? action : action ? [[action, onaction]] : [];
   document.querySelectorAll('.toast').forEach(t => t.parentNode.removeChild(t));
-  const t = h('div', { class: 'toast', role: 'status' }, h('span', null, text), action && btnIn(action, () => { gone(); onaction(); }));
+  const t = h('div', { class: 'toast', role: 'status' }, h('span', null, text), acts.length > 0 && h('div', null, acts.map(([label, act]) => btnIn(label, () => { gone(); act(); }))));
   const gone = () => { if (t.parentNode) t.parentNode.removeChild(t); };
-  document.body.append(t); clearTimeout(toastTimer); toastTimer = setTimeout(gone, action ? 8000 : 4000);
+  document.body.append(t); clearTimeout(toastTimer); toastTimer = setTimeout(gone, acts.length > 1 ? 12000 : acts.length ? 8000 : 4000);
 }
 const btnIn = (label, onclick) => h('button', { type: 'button', onclick }, label);
 
