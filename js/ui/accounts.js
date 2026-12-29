@@ -96,10 +96,17 @@ function deleteAcct(a) {
   ask(`Delete ${a.name}?`, 'It has no transactions. Its typed balances go with it, and past net worth changes to match.', 'Delete', async () => { await db.save([{ id: a.id, set: { del: true } }, ...db.h.bals.filter(b => b.acct === a.id).map(b => ({ id: b.id, set: { del: true } }))], 'Account deleted'); location.hash = '#/accounts'; toast('Account deleted', 'Undo', () => db.undo()); }, true);
 }
 const editBal = (a, b) => editor(b ? 'Change this balance' : 'Add a balance', [{ k: 'date', label: 'At the end of', type: 'date', required: true, help: HELP.acct.date, hint: () => whichDay(a), props: { max: today() } }, { k: 'cents', label: a.owed ? 'Amount owed' : 'Balance', type: 'money', negative: true, required: true, help: HELP.acct.open, hint: () => whichBalance(a) }], b || { date: a.live ? '' : today() }, async v => {
-  const same = db.h.bals.find(x => x.acct === a.id && x.date === v.date && x !== b);
+  const same = db.h.bals.find(x => x.acct === a.id && x.date === v.date && x !== b); v = { ...v, seen: null, asked: null };
   await db.save(same && !b ? [{ id: same.id, set: v }] : [b ? { id: b.id, set: v } : add('bal', { acct: a.id, ...v }), ...(same ? [{ id: same.id, set: { del: true } }] : [])], 'Balance saved');
 }, { remove: b && (() => db.save([{ id: b.id, set: { del: true } }], 'Balance deleted')) });
 
+// Asked once, with both answers as figures to compare with the bank's own page.
+export function askLate(a, named) {
+  const B = bal(), x = B.unsure(a.id, today()); if (!x) return null;
+  const now = B.on(a.id, today()), day = fullDate(x.date), pick = (seen, cents) => async () => { await db.save([{ id: x.id, set: { asked: x.from } }]); await db.save([{ id: x.id, set: { seen } }], 'Balance checked'); toast(`${a.name} shows ${usd(cents)}`, 'Undo', () => db.undo()); };
+  return panel([`What does the bank say${named ? ` for ${a.name}` : ''}?`, HELP.acct.late], `The balance you typed is for ${day}. The last import then brought ${usd(Math.abs(x.off))} ${x.off > 0 === !!a.owed ? 'in charges' : a.owed ? 'in payments' : x.off > 0 ? 'in' : 'out'} dated that same day. Pick the figure the bank shows as Current or Posted, not Available.`,
+    h('div', { class: 'btns' }, btn(usd(now + x.off), pick(x.from, now + x.off), 'main', { 'aria-label': `${usd(now + x.off)}, they came after the balance` }), btn(usd(now), pick(x.batch, now), '', { 'aria-label': `${usd(now)}, they were already in the balance` }), btn('Neither', () => editBal(a, null))));
+}
 export function account(args) {
   const H = db.h, a = H.acct[args.id], B = bal(), d = today();
   if (!a) return h('div', null, crumbs('Accounts', '#/accounts'), head('That account is gone'));
@@ -108,6 +115,7 @@ export function account(args) {
   return h('div', null, crumbs('Accounts', '#/accounts'), head(a.name, btn('Edit', () => editAcct(a), 'small')),
     h('section', { class: 'panel' }, h('p', { class: 'soft' }, [KINDS[a.kind], a.owed && 'owed', rateText(a), a.full && a.kind === 'card' && 'paid off every month', a.limit && `limit ${usd(a.limit, true)}`].filter(Boolean).join(', ')), h('h2', { style: 'font-size:30px;margin:0' }, v === null ? 'No balance yet' : usd(v)), basis && h('p', { class: 'soft' }, a.live ? `Worked out from ${basis.bank ? 'the bank\'s own running balance' : 'the balance typed'} on ${fullDate(basis.date)} and the transactions since.` : `Typed for ${fullDate(basis.date)}.`), h('div', { class: 'gap' }, lineChart(pts, { label: a.name + ' over 12 months', zero: a.live && !a.owed }), pts.length > 0 && start && pts[0].date < start && h('p', { class: 'soft' }, `Days before ${fullDate(start)}, its first balance, are worked back from the transactions.`)),
       h('div', { class: 'btns' }, used > 0 && go(`See ${used.toLocaleString('en-US')} transactions`, '#/activity?acct=' + encodeURIComponent(a.id)), a.live && go('Import a file', '#/import?acct=' + encodeURIComponent(a.id)))),
+    a.live && !a.closed && askLate(a),
     gaps.length > 0 && panel([`${gaps.length} ${gaps.length === 1 ? 'gap' : 'gaps'} in the transactions`, HELP.acct.gaps], 'The bank\'s own running balance does not carry on across these days, so something is missing or here twice. The chart cannot show what happened in between, and totals for those months may be off. Import a file from the bank that covers them, and Storehouse picks out the rows that fit.',
       h('div', { class: 'btns' }, go('Import a file', '#/import?acct=' + encodeURIComponent(a.id))), rows(gaps.slice(0, all ? 1e6 : 6).map(g => h('li', null, h('a', { class: 'row', href: `#/activity?acct=${encodeURIComponent(a.id)}&from=${g.from}&to=${g.to}` }, h('span', { class: 'l' }, `${fullDate(g.from)} to ${fullDate(g.to)}`), h('span', { class: 'r' }, money(g.off)))))), gaps.length > 6 && !all && linkBtn(`Show all ${gaps.length}`, () => { view.allGaps = a.id; view.redraw(); })),
     h('section', { class: 'panel' }, h('div', { class: 'title' }, h('h2', null, 'Typed balances'), linkBtn('Add one', () => editBal(a, null))), mine.length ? rows(mine.slice(0, view.allBal ? 1e6 : 12).map(b => openRow(fullDate(b.date), usd(b.cents), null, () => editBal(a, b)))) : h('p', { class: 'soft' }, 'None yet.'), mine.length > 12 && !view.allBal && linkBtn(`Show all ${mine.length}`, () => { view.allBal = true; view.redraw(); })),
@@ -121,7 +129,7 @@ export function quickEntry() {
   const save = async () => {
     const bad = list.find(a => fresh[a.id] !== undefined && fresh[a.id].trim() && toCents(fresh[a.id]) === null);
     if (bad) { toast(`${bad.name} should be an amount, like 1,234.50.`); return; }
-    const changes = list.filter(a => fresh[a.id] !== undefined && fresh[a.id].trim()).map(a => { const cents = toCents(fresh[a.id]); return typed[a.id] ? { id: typed[a.id].id, set: { cents } } : add('bal', { acct: a.id, date, cents }); });
+    const changes = list.filter(a => fresh[a.id] !== undefined && fresh[a.id].trim()).map(a => { const cents = toCents(fresh[a.id]); return typed[a.id] ? { id: typed[a.id].id, set: { cents, seen: null, asked: null } } : add('bal', { acct: a.id, date, cents }); });
     if (!changes.length) { toast('Type at least one balance first.'); return; }
     await db.save(changes, 'Balances saved'); toast(`${changes.length} saved`, 'Undo', () => db.undo()); location.hash = '#/accounts';
   };

@@ -3,7 +3,7 @@ import { HELP } from './help.js';
 import { ask, askedTitle, btn, crumbs, editor, field, h, head, linkBtn, openRow, panel, pickFile, row, rows, toast, go, optionList, money } from './parts.js';
 import { acctOptions } from './txn.js';
 import { BY_COPYING, beforeSending } from './notice.js';
-import { db, view, today } from '../state.js';
+import { db, bal, view, today } from '../state.js';
 import { add } from '../data/db.js';
 import { accountFit, byAccount, columnsReady, gapBefore, guessDateStyle, guessFormat, guessSign, importFrom, planImport, readBankText, readTable, tableRows, txnKey } from '../core/import.js';
 import { readPages } from '../core/listing.js';
@@ -146,7 +146,7 @@ const dayOf = b => { const d = new Date(b), two = n => String(n).padStart(2, '0'
 async function undoImport(b) {
   const H = db.h;
   await db.save([...H.txns.filter(t => t.batch === b).map(t => ({ id: t.id, set: { del: true, k: 'undone|' + t.id } })), ...H.txns.filter(t => t.back === b && t.batch !== b).map(t => ({ id: t.id, set: { del: true } })),
-    ...H.bals.filter(x => x.batch === b).map(x => ({ id: x.id, set: { del: true } })), ...H.bals.filter(x => x.over === b && x.batch !== b).map(x => ({ id: x.id, set: { cents: x.was, over: null } }))], 'Import undone');
+    ...H.bals.filter(x => x.batch === b).map(x => ({ id: x.id, set: { del: true } })), ...H.bals.filter(x => x.over === b && x.batch !== b).map(x => ({ id: x.id, set: { cents: x.was, over: null, seen: null, asked: x.wasSeen || null } }))], 'Import undone');
   toast('Import undone', 'Undo', () => db.undo());
 }
 const COPY_ROWS = BY_COPYING + ' Then paste them on this page. If the bank\'s own web page shows the list, copying the rows from there is best of all.';
@@ -209,7 +209,7 @@ function weigh(p, before = []) {
 function changesFor({ p, H, owed, plan, backs, ledger }, batch, held) {
   const a = H.acct[p.acct], changes = plan.fresh.map(t => add('txn', { ...t, src: p.signature.slice(0, 3), batch }));
   backs.forEach(t => changes.push({ id: t.id, set: { del: false, back: batch } }));
-  const balance = (date, cents) => { const same = held.bals.find(b => b.acct === p.acct && b.date === date) || H.bals.find(b => b.acct === p.acct && b.date === date), c = same ? { id: same.id, set: { cents, was: same.cents, over: batch } } : add('bal', { acct: p.acct, date, cents, batch }); held.bals.unshift({ id: c.id, acct: p.acct, date, cents }); changes.push(c); };
+  const balance = (date, cents) => { const same = held.bals.find(b => b.acct === p.acct && b.date === date) || H.bals.find(b => b.acct === p.acct && b.date === date), c = same ? { id: same.id, set: { cents, was: same.cents, over: batch, seen: null, asked: null, wasSeen: same.seen || same.asked || same.at || null } } : add('bal', { acct: p.acct, date, cents, batch }); held.bals.unshift({ id: c.id, acct: p.acct, date, cents }); changes.push(c); };
   if (ledger && a.live) balance(p.ledger.date > today() ? today() : p.ledger.date, owed ? -p.ledger.cents : p.ledger.cents);
   if (p.says != null && a.live && !ledger) balance(today(), p.says);
   const same = p.acct + '|' + p.signature;
@@ -229,7 +229,7 @@ function weighAll(s) {
   return out;
 }
 const nameOf = p => p.name + (p.label ? ', ' + p.label : ''), plural = (n, one, more) => `${n.toLocaleString('en-US')} ${n === 1 ? one : more || one + 's'}`;
-const finish = (added, left, stay) => { toast(`${added} added${left ? `, ${left} to sort` : ''}`, 'Undo', () => db.undo()); if (!stay) location.hash = left ? '#/review' : '#/activity'; };
+const finish = (added, left, stay) => { toast(`${added} added${left ? `, ${left} to sort` : ''}`, 'Undo', () => db.undo()); if (!stay) location.hash = left || db.h.accts.some(a => { const x = a.live && !a.closed && bal().unsure(a.id, today()); return x && x.later; }) ? '#/review' : '#/activity'; };
 
 // ---------- several files: one list, an account for each, one button ----------
 function basket(s) {
@@ -283,7 +283,7 @@ function review(s) {
     Object.assign(r, { date: v.date, desc: v.desc, amt: v.way === 'in' ? v.amt : -v.amt, skip: false, look: '' }); redraw();
   }, { remove: r.skip ? null : () => { r.skip = true; redraw(); }, removeLabel: 'Leave it out' });
   const save = async () => { const left = plan.fresh.length - sorted; view.imp = null; await db.save(changesFor(w, new Date().toISOString(), { bals: [], fmts: [] }), 'Import'); finish(plan.fresh.length, left); };
-  const act = H.acct[p.acct], coming = plan.fresh.map(t => ({ ...t, batch: '~' })), then = !act.live || ledger || wrong ? null : p.says != null ? p.says : balances({ accts: [act], bals: H.bals.filter(b => b.acct === p.acct), txns: mineNow.concat(coming, backs).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)) }).on(p.acct, today());
+  const act = H.acct[p.acct], coming = plan.fresh.map(t => ({ ...t, batch: new Date().toISOString() })), then = !act.live || ledger || wrong ? null : p.says != null ? p.says : balances({ accts: [act], bals: H.bals.filter(b => b.acct === p.acct), txns: mineNow.concat(coming, backs).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)) }).on(p.acct, today());
   const bad = got.bad.length, show = p.all ? 1e6 : 100, sum = got.rows.reduce((n, r) => n + (r.pending || r.skip ? 0 : r.amt || 0), 0), off = p.check && p.check.off + sum - (p.sum == null ? p.sum = sum : p.sum);
   const why = r => (!has(r) ? r.look || 'The date or amount is missing.' : r.skip ? r.look || 'Left out.' : alike.has(r) ? `Looks like "${alike.get(r).desc}" on ${shortDate(alike.get(r).date)}, already here.` : r.look), on = r => !r.skip && has(r) && !alike.has(r);
   return h('div', null, top, h('section', { class: 'panel stack' }, pickAcct.wrap, h('div', { class: 'figs' }, [[plan.fresh.length, 'new'], [plan.already, 'already here'], [odd.length, 'worth checking'], [late, 'older, left out'], [plan.pending, 'pending, skipped'], [bad + (p.missed || 0), 'not readable']].filter(([n], i) => n || !i).map(([n, w]) => h('div', { class: 'fig' }, h('b', null, n.toLocaleString('en-US')), h('span', { class: 'soft' }, w)))),

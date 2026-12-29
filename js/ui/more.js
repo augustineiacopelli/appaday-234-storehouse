@@ -4,6 +4,7 @@ import { ask, btn, crumbs, download, editor, field, go, h, head, linkBtn, money,
 import { barList } from './charts.js';
 import { txnRow } from './txn.js';
 import { db, bal, today, view } from '../state.js';
+import { askLate } from './accounts.js';
 import { add } from '../data/db.js';
 import { KINDS } from '../data/starter.js';
 import { toCents, usd } from '../core/money.js';
@@ -27,7 +28,8 @@ export function review() {
   const list = reviewList(db.h, today()), twice = list.filter(x => x.copyOf), wrong = list.filter(x => x.problem && !x.copyOf), look = list.filter(x => !x.problem);
   const block = (items, reviewed) => { const seen = new Set(); return h('ul', { class: 'rows' }, items.filter(x => !seen.has(x.txn.id + x.why) && seen.add(x.txn.id + x.why)).slice(0, 100).map(x => { const li = txnRow(x.txn); li.append(h('div', { style: 'grid-column:1/-1;display:flex;gap:12px;align-items:center' }, h('span', { class: x.problem ? 'soft bad' : 'soft', style: 'flex:1' }, x.why), reviewed && btn('Looks right', async () => { await db.save([{ id: x.txn.id, set: { ok: true } }], 'Reviewed'); toast('Marked as reviewed', 'Undo', () => db.undo()); }, 'small'))); return li; }), items.length > 100 && h('li', { class: 'row soft' }, `And ${items.length - 100} more after these.`)); };
   const gaps = db.h.accts.filter(a => !a.owed && !a.closed).map(a => ({ a, n: holes(db.h.txns.filter(t => t.acct === a.id)).filter(g => g.to >= yearStart(today())).length })).filter(x => x.n);
-  return h('div', null, crumbs('More', '#/more'), head('Review'), !list.length && !gaps.length && panel('All clear', 'Every transaction this year has a category, and nothing recent looks odd.', h('div', { class: 'btns' }, go('Import a file', '#/import', 'main'))),
+  const asks = db.h.accts.filter(a => a.live && !a.closed && (bal().unsure(a.id, today()) || {}).later);
+  return h('div', null, crumbs('More', '#/more'), head('Review'), asks.map(a => askLate(a, true)), !list.length && !gaps.length && !asks.length && panel('All clear', 'Every transaction this year has a category, and nothing recent looks odd.', h('div', { class: 'btns' }, go('Import a file', '#/import', 'main'))),
     gaps.length > 0 && panel('Transactions missing', 'The bank\'s running balance shows days this year with something missing, or here twice.', rows(gaps.map(x => h('li', null, h('a', { class: 'row', href: '#/account?id=' + encodeURIComponent(x.a.id) }, h('span', { class: 'l' }, x.a.name), h('span', { class: 'r' }, `${x.n} ${x.n === 1 ? 'gap' : 'gaps'}`)))))),
     twice.length > 0 && panel(`${twice.length} here twice`, 'The bank changed how it words these, so they came in again and are counted twice. Look them over before anything is removed.', h('div', { class: 'btns' }, go('Look at the copies', '#/copies', 'main'))),
     wrong.length > 0 && panel(`${wrong.length} to fix`, 'This year. Until these are sorted, the totals are not quite right.', block(wrong)), look.length > 0 && panel(`${look.length} worth a look`, 'From the last 28 days. They may be fine.', block(look, true)));

@@ -51,7 +51,7 @@ async function save(rows) {
       H.accts.forEach(a => { const has = (a.aka || []).includes(key); if (a.id === id && !has) changes.push({ id, set: { aka: [...(a.aka || []), key] } }); });
     }
     const old = H.bals.find(b => b.acct === id && b.date === r.date);
-    changes.push(old ? { id: old.id, set: { cents } } : add('bal', { acct: id, date: r.date, cents }));
+    changes.push(old ? { id: old.id, set: { cents, seen: null, asked: null } } : add('bal', { acct: id, date: r.date, cents }));
   });
   await db.save(changes, 'Balances from pictures'); view.shots = null;
   toast(`${rows.length} saved`, 'Undo', () => db.undo()); location.hash = '#/accounts';

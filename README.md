@@ -132,6 +132,8 @@ Nothing has to be done every day. Download from the last day you imported, or ea
 
 **Which balances need typing?** None, for an account you import, once it has started from one right balance. Checking and savings files usually carry the bank's own running balance, and Storehouse uses it. Cards rarely do, so theirs is worked out from the transactions: the import page says what it comes to, and **The bank says something else** sets it right. Type a balance now and then for loans, investments, property and anything you do not import, since interest and market value never show up as transactions.
 
+**A day the bank had not finished.** Banks add charges to a day after you looked. When the first import after typing a balance brings some dated that same day, Storehouse shows both possible figures once and you pick the one on the bank's page. After that, later arrivals for that day are added by themselves, and older history never moves today's balance.
+
 **Older gaps.** Where the running balance does not carry on from one day to the next, transactions are missing in between. **Review** and the account's page list those days and the amount. Import a file that reaches back that far, and Storehouse brings in the rows that add up exactly to a gap, even when they are older than the days you asked for.
 
 ### Adding, closing and deleting accounts

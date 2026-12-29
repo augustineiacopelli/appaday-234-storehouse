@@ -7,10 +7,26 @@
 import { addDays, dayNum, dayStr } from './dates.js';
 import { closing } from './holes.js';
 
+// A bank posts more charges to a day after its balance was typed. Those that arrive in a later download came after it.
+// The first download since typing cannot say: its rows for that day may or may not have been in the balance. unsure()
+// tells the app to ask. The answer is kept as seen: rows that arrived up to that moment were in the balance. asked holds
+// when the balance was typed, because saving anything on the record moves its at.
+const localDay = iso => { const d = new Date(iso), two = n => (n < 10 ? '0' : '') + n; return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`; };
+const HOUR = 36e5, since = e => e.seen || e.asked || e.at;
+function sameDay(e, rows, batches) {
+  const from = since(e) || '~', near = Date.parse(from) - HOUR, out = { late: 0, open: 0, batch: '' };
+  rows.forEach(t => {
+    if (!(t.batch > from)) return;
+    if (e.seen || batches.some(b => b < t.batch && Date.parse(b) > near)) out.late += t.amt;
+    else { out.open += t.amt; if (t.batch > out.batch) out.batch = t.batch; }
+  });
+  return out;
+}
+
 export function balances(h) {
   const byAcct = {};
-  h.accts.forEach(a => { byAcct[a.id] = { a, entries: [], days: [], sums: [], low: {} }; });
-  const typed = {}, bank = {};
+  h.accts.forEach(a => { byAcct[a.id] = { a, entries: [], days: [], sums: [], low: {}, batches: new Set() }; });
+  const typed = {}, bank = {}, same = {};
   h.bals.forEach(b => {
     const k = b.acct + b.date, old = typed[k];
     if (!old || (b.at || '~') > (old.at || '~')) typed[k] = b;
@@ -24,6 +40,7 @@ export function balances(h) {
       x.low[t.date] = Math.min(t.date in x.low ? x.low[t.date] : Infinity, t.bal);
     }
     if (!x.a.live) return;
+    if (t.batch) { x.batches.add(t.batch); const k = t.acct + t.date; if (typed[k]) { if (same[k]) same[k].push(t); else same[k] = [t]; } }
     const n = x.days.length;
     if (n && x.days[n - 1] === t.date) x.sums[n - 1] += t.amt;
     else { x.days.push(t.date); x.sums.push((n ? x.sums[n - 1] : 0) + t.amt); }
@@ -32,6 +49,11 @@ export function balances(h) {
   Object.keys(bank).forEach(k => {
     const list = bank[k], got = list.reduce((m, t) => (t.batch && t.batch > m ? t.batch : m), ''), mine = typed[k];
     if (!mine || mine.at && got > mine.at && byAcct[mine.acct].a.live) merged[k] = { acct: list[0].acct, date: list[0].date, cents: closing(list).bal, bank: true };
+  });
+  Object.keys(same).forEach(k => {
+    const e = merged[k], x = byAcct[e.acct]; if (e.bank) return;
+    const got = sameDay(e, same[k], [...x.batches]), way = x.a.owed ? -1 : 1;
+    if (got.late || got.open) merged[k] = { ...e, cents: e.cents + way * got.late, open: way * got.open, openBatch: got.batch };
   });
   Object.keys(merged).forEach(k => { const e = merged[k]; if (byAcct[e.acct] && (!e.bank || byAcct[e.acct].a.live)) byAcct[e.acct].entries.push(e); });
   Object.keys(byAcct).forEach(id => byAcct[id].entries.sort((p, q) => (p.date < q.date ? -1 : 1)));
@@ -54,6 +76,9 @@ export function balances(h) {
       const moved = total(x, date) - total(x, e.date);
       return e.cents + (x.a.owed ? -moved : moved);
     },
+    // Transactions of the very day a balance was typed for, when nothing says whether it already had them in it:
+    // { id, date, off, batch, from, later }, or null. later: the download came on a later day than the typing.
+    unsure(id, date) { const e = api.basis(id, date); return e && e.open ? { id: e.id, date: e.date, off: e.open, batch: e.openBatch, from: since(e), later: localDay(e.openBatch) > localDay(since(e)) } : null; },
     // The day of an account's first balance, or ''.
     start(id) { const x = byAcct[id]; return x && x.entries.length ? x.entries[0].date : ''; },
     // What an account held on a day before its first balance: that balance, less what its transactions moved in between.
