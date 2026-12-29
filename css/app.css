@@ -95,6 +95,9 @@ body.drop::after { content: 'Drop the bank file to read it'; position: fixed; in
 .strong { font-weight: 700; }
 .gap { margin-top: 14px; }
 .stack > * + * { margin-top: 12px; }
+.filed { padding: 16px 0; border-top: 1px solid var(--line); }
+.rows > .filed:first-child { border-top: 0; padding-top: 6px; }
+.filed h3 { overflow-wrap: anywhere; }
 .prose { max-width: 65ch; }
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 8px 16px; border-radius: 8px; border: 1px solid var(--edge); background: var(--card); color: var(--ink); font-weight: 600; text-decoration: none; text-align: center; }
 .btn:hover { background: var(--pick); }

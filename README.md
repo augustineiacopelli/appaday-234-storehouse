@@ -110,6 +110,8 @@ Changing 20 or more transactions at once asks first, and says how many already h
 
 Two accounts at one bank often send files that look the same. Storehouse compares the file with what each account already has, the same amounts on the same days and any balance that agrees, and picks an account only when one clearly fits. Otherwise it asks. If you choose an account whose own transactions on those days do not match, it says so before anything is added, and names the one that does match.
 
+**Several files at once.** Choose or drop all of them together. They come up as one list, each with its own account to pick, what is new in it, and a warning when it does not look like that account. One button adds them all. A file that still needs an answer waits in the list, and files that overlap add each transaction once.
+
 Added to the wrong account anyway? **Import** lists the last few imports. **Undo this import** takes out everything it added and puts back any balance it replaced.
 
 ### The same thing twice

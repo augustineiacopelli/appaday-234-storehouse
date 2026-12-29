@@ -32,8 +32,11 @@ export const txnKey = t => [t.date, lower(t.desc), t.amt, t.acct].join('|');
 export function settle(incoming, existing) {
   const pile = new Map(), used = new Set(), keyOf = t => t.k || txnKey(t), put = (m, k, v) => { const l = m.get(k); if (l) l.push(v); else m.set(k, [v]); }, live = (a, b) => !!a.del - !!b.del;
   existing.forEach(t => put(pile, keyOf(t), t)); pile.forEach(l => { if (l.length > 1) l.sort(live); });
-  const met = [], left = [], next = new Map();
-  incoming.forEach(r => { const k = keyOf(r), n = next.get(k) || 0, t = (pile.get(k) || [])[n]; next.set(k, n + 1); if (t) { used.add(t); met.push(t); } else left.push(r); });
+  const met = [], left = [], next = new Map(), exact = new Map();
+  // Two alike on one day: the running balance says which of them is here, so the other one arrives with its own balance.
+  incoming.forEach(r => { const l = pile.get(keyOf(r)), t = l && l.length && r.bal != null && l.find(x => !used.has(x) && !x.del && sameSpot(x, r)); if (t) { used.add(t); exact.set(r, t); } });
+  pile.forEach((l, k) => pile.set(k, l.filter(t => !used.has(t))));
+  incoming.forEach(r => { if (exact.has(r)) { met.push(exact.get(r)); return; } const k = keyOf(r), n = next.get(k) || 0, t = (pile.get(k) || [])[n]; next.set(k, n + 1); if (t) { used.add(t); met.push(t); } else left.push(r); });
   const taken = met.filter(t => t.del), split = t => { const p = keyOf(t).split('|'); return { at: [p[0], ...p.slice(-2)].join('|'), words: p.slice(1, -2).join('|') }; };
   const near = new Map(), days = new Set(taken.concat(left).map(t => split(t).at));
   if (days.size) existing.forEach(t => { if (!used.has(t)) { const s = split(t); if (days.has(s.at)) put(near, s.at, { t, words: s.words }); } });

@@ -651,7 +651,8 @@ function sameWords(a, b) {
 const sameSpot = (a, b) => a.bal != null && b.bal != null && a.bal === b.bal;
 
 const worth = t => (isSplit(t) && splitOk(t) ? 4 : 0) + (t.cat ? 2 : 0) + (t.note || t.check ? 1 : 0);
-const like = (a, b) => { const p = a.raw || a.desc, q = b.raw || b.desc; return sameSpot(a, b) || tidy(p) !== tidy(q) && sameWords(p, q); };
+// Rows worded exactly alike are never copies: an import only adds one when the file lists it more often than it is here.
+const like = (a, b) => { const p = a.raw || a.desc, q = b.raw || b.desc; return tidy(p) !== tidy(q) && (sameSpot(a, b) || sameWords(p, q)); };
 // Pairs already in the household, each with the one to keep: the one with more done to it, then the older one.
 // One download never lists a purchase twice, so two rows that came in together are two purchases. So are two from a
 // spreadsheet. apart is set once the household says so too.
