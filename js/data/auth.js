@@ -11,7 +11,7 @@ const SAY = {
   'auth/popup-closed-by-user': ['closed', 'The Google window was closed before you finished.'],
   'auth/unauthorized-domain': ['setup', 'Firebase does not know this web address yet. Add it under Authentication, Settings, Authorized domains.'],
   'auth/operation-not-allowed': ['setup', 'Google sign-in is not turned on yet. Turn it on under Authentication, Sign-in method.'],
-  'auth/configuration-not-found': ['setup', 'Authentication is not set up yet. Open Authentication in Firebase and choose Get started.'],
+  'auth/configuration-not-found': ['setup', 'Authentication is not set up yet. In Firebase, open Security, then Authentication, and choose Get started.'],
   'auth/network-request-failed': ['offline', 'Google could not be reached. Check your connection and try again.']
 };
 // Returns { refresh, email, id }. id is a Firebase ID token good for one hour.

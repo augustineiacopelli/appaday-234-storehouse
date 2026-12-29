@@ -151,11 +151,11 @@ The rates also go to Claude with the AI summary, so its suggestions can weigh a 
 Plan on 15 to 20 minutes, once, on a computer. In Storehouse open **Settings, Sharing** and follow along. It checks each step.
 
 1. **Create a project.** At [console.firebase.google.com](https://console.firebase.google.com/) choose Create a project and give it any name. Turn Google Analytics off. Stay on the free Spark plan, which never asks for a card.
-2. **Turn on Google sign-in.** Open Authentication, choose Get started, pick Google and turn it on. Then under Settings, Authorized domains, add the address Storehouse shows you.
-3. **Create the database.** Open Firestore Database and choose Create database. Pick Standard edition, the location nearest you, and **production mode**. The location cannot be changed later.
-4. **Paste the settings.** In Project settings, under Your apps, add a web app (the `</>` button). Copy the block that starts with `firebaseConfig` into Storehouse. These settings are not secret. The rules are what keep people out.
+2. **Turn on Google sign-in.** In the menu on the left, open Security, then Authentication. Choose Get started, pick Google and turn it on. Then under Settings, Authorized domains, add the address Storehouse shows you.
+3. **Create the database.** In the menu, open Databases & Storage, then Firestore, and choose Create database. Pick Standard edition, the location nearest you, and **production mode**. The location cannot be changed later.
+4. **Paste the settings.** In the menu, open Settings (the gear), then the project settings. Under Your apps, add a web app (the `</>` button). Copy the block that starts with `firebaseConfig` into Storehouse. These settings are not secret. The rules are what keep people out.
 5. **List who may open it.** One Google address on each line. Include your own.
-6. **Publish the rules.** Storehouse writes them with your addresses filled in. In Firestore Database, open the Rules tab, replace everything there, and choose Publish.
+6. **Publish the rules.** Storehouse writes them with your addresses filled in. Open Firestore, choose its Rules tab, replace everything there, and choose Publish. If a link lands on Project Overview, choose Firestore in the menu, under Project shortcuts or Databases & Storage.
 7. **Run the three tests.** Nobody signed in must be refused, you must be let in, and a Google account that is not on the list must be refused. Nothing is uploaded until all three pass.
 8. **Add the other devices.** See below.
 

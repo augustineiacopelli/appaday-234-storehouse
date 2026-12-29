@@ -10,6 +10,7 @@ import { isPlaceholder, isSplit, partsOf } from '../core/ledger.js';
 import { acctName, catName } from '../core/household.js';
 import { goodEmail } from '../data/sync.js';
 import { THEMES, look, setLook } from './theme.js';
+import { firestorePage } from './sharing.js';
 
 // Every change shows at once, so there is nothing to save.
 function lookPanel() {
@@ -42,7 +43,7 @@ function wipe() {
     if (v.word.trim().toUpperCase() !== 'DELETE') return 'Type the word DELETE.';
     const project = shared && db.secret('share').config.projectId;
     sync.stop(); await db.erase(); location.hash = '';
-    dialog('Gone from this device', h('div', { class: 'stack' }, h('p', null, 'Storehouse has nothing left here.'), project && h('p', null, 'The shared copy is still in your Firebase project. Its owner can delete it there: open Firestore Database, find households, and delete the collection.'), project && h('a', { class: 'btn', href: `https://console.firebase.google.com/project/${encodeURIComponent(project)}/firestore`, target: '_blank', rel: 'noopener' }, 'Open Firebase'), h('p', null, 'If you set up the morning email, its copies are in the Storehouse backups folder of your Google Drive.')), { onclose: () => location.reload() });
+    dialog('Gone from this device', h('div', { class: 'stack' }, h('p', null, 'Storehouse has nothing left here.'), project && h('p', null, 'The shared copy is still in your Firebase project. Its owner can delete it there: open Firestore, find households, and delete the collection.'), project && h('a', { class: 'btn', href: firestorePage(project), target: '_blank', rel: 'noopener' }, 'Open Firebase'), h('p', null, 'If you set up the morning email, its copies are in the Storehouse backups folder of your Google Drive.')), { onclose: () => location.reload() });
   }, { save: 'Delete', intro: shared ? 'This removes the household from this device only. Other people keep theirs, and so does the shared copy.' : 'There is no other copy unless you saved a backup file.' });
 }
 
