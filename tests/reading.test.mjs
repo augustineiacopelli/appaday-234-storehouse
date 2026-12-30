@@ -97,6 +97,7 @@ await t('balances: request and answers', () => {
 await t('days left out between two downloads', () => {
   const was = [{ date: '2026-12-10', amt: -100, bal: 5000 }], r = (date, amt, bal) => [{ date, desc: 'x', amt, bal }];
   eq(I.gapBefore(r('2026-12-20', -500, 4500), was), null, 'the balance carries on'); eq(I.gapBefore(r('2026-12-11', -500, 4000), was), { from: '2026-12-10', to: '2026-12-11', sure: true });
+  eq(I.endsEarly([{ date: '2025-12-30' }, { date: '2025-01-02' }], '2026-12-30', '2026-12-26'), '2025-12-30'); eq(I.endsEarly([{ date: '2026-12-27' }], '2026-12-30', '2026-12-26'), ''); eq(I.endsEarly([{ date: '2026-10-02' }], '2026-12-30', '2026-10-02'), ''); eq(I.endsEarly([], '2026-12-30', ''), '');
   eq(I.gapBefore(r('2026-12-13', -500), was), { from: '2026-12-10', to: '2026-12-13', sure: false }); eq(I.gapBefore(r('2026-12-11', -500), was), null); eq(I.gapBefore(r('2026-12-09', -500), was), null); eq(I.gapBefore(r('2026-12-20', -5), []), null);
 });
 await t('gaps in a running balance, and the rows that fill them', () => {

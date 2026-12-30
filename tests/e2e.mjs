@@ -498,6 +498,11 @@ await t('days that were never entered are found, filled from an old file, and dr
 await t('a download that skips days says so', async () => {
   await go(p, 'import'); await pick('Choose files', { name: 'late.csv', mimeType: 'text/csv', buffer: Buffer.from('Date,Description,Amount\n12/26/2026,LATE SHOP,8.00\n12/27/2026,OTHER SHOP,8.50') }); await p.waitForSelector('main [name=acct]'); await acct('Card'); await see('There may be days missing'); await see('Dec 21, 2026'); await tap(p, 'Cancel');
 });
+await t('last year handed over by mistake says where the file stops', async () => {
+  const old = { name: 'old.csv', mimeType: 'text/csv', buffer: Buffer.from('Transaction Date,Posted Date,Card No.,Description,Category,Debit,Credit\n2025-12-28,2025-12-29,0000,OLD SHOP,Dining,8.00,\n2025-12-27,2025-12-29,0000,OLDER SHOP,Dining,9.00,') };
+  await go(p, 'import'); await pick('Choose files', old); await p.waitForSelector('main [name=acct]'); await acct('Card'); await see('This file stops at Dec 29, 2025'); await tap(p, 'Cancel');
+  await pick('Choose files', [old, { name: 'late.csv', mimeType: 'text/csv', buffer: Buffer.from('Date,Description,Amount\n12/26/2026,LATE SHOP,8.00') }]); await see('2 files to bring in'); await p.getByLabel('Account for old.csv').selectOption({ label: 'Card' }); await see('This file stops at Dec 29, 2025'); await tap(p, 'Cancel');
+});
 await t('a PDF, a scan, a picture and a table can be chosen together', async () => {
   await go(p, 'import'); await pick('Choose files', [{ name: 'statement.pdf', mimeType: 'application/pdf', buffer: pdf(BANK) }, { name: 'scan.pdf', mimeType: 'application/pdf', buffer: pdf([]) }, await shot(700, 'one.png'), { name: 'late.csv', mimeType: 'text/csv', buffer: Buffer.from('Date,Description,Amount\n12/26/2026,LATE SHOP,8.00') }]);
   await see('2 files to bring in'); await see('No transactions could be read from this PDF'); await see('Pictures are read on their own'); await see('5 transactions, '); await tap(p, 'Cancel'); await see('Choose files from your bank');

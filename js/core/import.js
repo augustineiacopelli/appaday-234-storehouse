@@ -246,6 +246,13 @@ export function importFrom(days, today, stored) {
   return last && last < cut ? last : cut;
 }
 
+// The newest day in a file that stops more than a month ago, or ''. A bank's download page can hand over last year by mistake.
+// An account nobody has used since is not one: its file ends on the newest day already here.
+export function endsEarly(rows, today, newest) {
+  const end = rows.reduce((d, r) => (r.date && r.date > d ? r.date : d), '');
+  return end && end < addDays(today, -31) && end !== newest ? end : '';
+}
+
 // ---------- OFX and QFX ----------
 const plainText = s => text(s.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&#39;|&apos;/g, "'").replace(/&quot;/g, '"').replace(/&nbsp;/g, ' '));
 export function readOfx(src) {

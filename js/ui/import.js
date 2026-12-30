@@ -5,7 +5,7 @@ import { acctOptions } from './txn.js';
 import { BY_COPYING, beforeSending } from './notice.js';
 import { db, bal, view, today } from '../state.js';
 import { add } from '../data/db.js';
-import { accountFit, byAccount, columnsReady, gapBefore, guessDateStyle, guessFormat, guessSign, importFrom, planImport, readBankText, readTable, tableRows, txnKey } from '../core/import.js';
+import { accountFit, byAccount, columnsReady, endsEarly, gapBefore, guessDateStyle, guessFormat, guessSign, importFrom, planImport, readBankText, readTable, tableRows, txnKey } from '../core/import.js';
 import { readPages } from '../core/listing.js';
 import { scanRows } from '../core/scan.js';
 import { openWorkbook } from '../core/xlsx.js';
@@ -199,11 +199,11 @@ function weigh(p, before = []) {
   const alike = new Map(plan.alike.map(x => [x.row, x.txn])), odd = got.rows.filter(r => !r.pending && !old(r) && (r.look || r.skip || !has(r) || alike.has(r)));
   const fits = fitsOf(p), mine = fits[p.acct] || {}, better = mine.fit === 'yes' ? null : H.accts.find(a => a.id !== p.acct && fits[a.id] && fits[a.id].fit === 'yes'), clash = !p.loose && !better && mine.fit !== 'yes' && before.find(w => !w.p.loose && accountFit(got.rows, w.got.rows.filter(r => !r.pending && has(r))).fit === 'no'), wrong = better || !p.loose && mine.fit === 'no' || clash;
   const doubt = !wrong ? '' : [mine.fit === 'no' && `${name} has transactions on these same days, and ${mine.same ? `only ${mine.same} of ${mine.of} match` : 'none of them match'}.`, better && `The amounts and balances match ${better.name}.`, clash && `${nameOf(clash.p)} is going there too. They cover the same days and do not match, so one of them may belong to another account.`].filter(Boolean).join(' ');
-  const gap = plan.already ? null : gapBefore(got.rows, mineNow);
+  const gap = plan.already ? null : gapBefore(got.rows, mineNow), end = endsEarly(got.rows, today(), newest);
   // A card's statement cannot set the balance of a checking account, or the other way around.
   const ledger = p.ledger && (p.card == null || p.card === owed) ? p.ledger : null;
   const flow = way => Math.abs(plan.fresh.reduce((n, t) => n + (t.amt * way > 0 ? t.amt : 0), 0));
-  return { p, H, owed, got, name, plan, reach, usual, gapsNow, late, newest, missed, fillers, mended, couldBe, sorted, backs, alike, odd, better, wrong, doubt, gap, ledger, flow, mineNow, coming: plan.fresh.map((t, i) => ({ ...t, id: `~${before.length}-${i}`, batch: '~' + before.length })), nothing: !plan.fresh.length && !backs.length && p.says == null };
+  return { p, H, owed, got, name, plan, reach, usual, gapsNow, late, newest, missed, fillers, mended, couldBe, sorted, backs, alike, odd, better, wrong, doubt, gap, end, ledger, flow, mineNow, coming: plan.fresh.map((t, i) => ({ ...t, id: `~${before.length}-${i}`, batch: '~' + before.length })), nothing: !plan.fresh.length && !backs.length && p.says == null };
 }
 // The changes that add it. held: balances and layouts already made in the same save.
 function changesFor({ p, H, owed, plan, backs, ledger }, batch, held) {
@@ -228,6 +228,7 @@ function weighAll(s) {
   });
   return out;
 }
+const endsAt = end => h('p', { class: 'warn' }, h('b', null, `This file stops at ${fullDate(end)}. `), 'Nothing in it is newer than that. If you expected recent transactions, download it again and check the dates, and the year, on the bank\'s page.');
 const nameOf = p => p.name + (p.label ? ', ' + p.label : ''), plural = (n, one, more) => `${n.toLocaleString('en-US')} ${n === 1 ? one : more || one + 's'}`;
 const finish = (added, left, stay) => { toast(`${added} added${left ? `, ${left} to sort` : ''}`, 'Undo', () => db.undo()); if (!stay) location.hash = left || db.h.accts.some(a => { const x = a.live && !a.closed && bal().unsure(a.id, today()); return x && x.later; }) ? '#/review' : '#/activity'; };
 
@@ -252,6 +253,7 @@ function basket(s) {
       doubt && h('p', { class: 'bad', role: 'alert' }, h('b', null, `This does not look like ${w.name}. `), w.doubt),
       doubt && h('div', { class: 'btns' }, w.better && btn(`Use ${w.better.name} instead`, () => { choose(p, w.better.id); redraw(); }, 'main'), btn(`Yes, it is ${w.name}`, () => { p.sure = p.acct; redraw(); })),
       w && !doubt && h('p', null, h('b', null, says + '.'), w.plan.fresh.length > 0 && ` Money out ${usd(w.flow(-1))}, money in ${usd(w.flow(1))}.`),
+      w && w.end && endsAt(w.end),
       w && !doubt && w.gap && h('p', { class: w.gap.sure ? 'bad' : 'warn' }, `${w.gap.sure ? 'Some transactions are missing' : 'There may be days missing'} between ${fullDate(w.gap.from)} and ${fullDate(w.gap.to)}.`),
       ready && p.table && !p.known && h('p', { class: 'soft' }, 'This layout is new here. Check that money out and money in look right.'),
       h('div', { class: 'acts' }, linkBtn(ready ? 'Look closer' : 'Match the columns', look, { 'aria-label': `${ready ? 'Look closer at' : 'Match the columns of'} ${nameOf(p)}` }), linkBtn('Leave this file out', () => drop(p), { 'aria-label': `Leave out ${nameOf(p)}` })));
@@ -277,7 +279,7 @@ function review(s) {
   if (!ready) return h('div', null, top, h('section', { class: 'panel' }, pickAcct.wrap), matcher, h('p', { class: 'soft', style: 'padding:0 16px' }, 'A date, a description and an amount are the least it needs.'));
   const got = gotOf(p);
   if (!p.acct) return h('div', null, top, h('section', { class: 'panel' }, pickAcct.wrap, h('p', { class: 'gap' }, `${got.rows.length} transactions found.${p.asked ? ' More than one account could use this layout, so say which one it is.' : ''}`)), matcher);
-  const w = s.many ? weighAll(s).get(p) : weigh(p), { name, plan, reach, usual, gapsNow, late, newest, missed, fillers, mended, couldBe, sorted, backs, alike, odd, better, wrong, doubt, gap, ledger, flow, mineNow, nothing } = w;
+  const w = s.many ? weighAll(s).get(p) : weigh(p), { name, plan, reach, usual, gapsNow, late, newest, missed, fillers, mended, couldBe, sorted, backs, alike, odd, better, wrong, doubt, gap, end, ledger, flow, mineNow, nothing } = w;
   const fix = r => editor('Fix this row', [{ k: 'date', label: 'Date', type: 'date', required: true }, { k: 'desc', label: 'Description', required: true }, { k: 'amt', label: 'Amount', type: 'money', required: true }, { k: 'way', label: 'Which way did it go?', type: 'select', options: { out: 'Money out', in: 'Money in' } }], { ...r, amt: r.amt == null ? null : Math.abs(r.amt), way: r.amt > 0 ? 'in' : 'out' }, async v => {
     if (!r.was && has(r)) r.was = { date: r.date, desc: r.desc, amt: r.amt };
     Object.assign(r, { date: v.date, desc: v.desc, amt: v.way === 'in' ? v.amt : -v.amt, skip: false, look: '' }); redraw();
@@ -289,6 +291,7 @@ function review(s) {
   return h('div', null, top, h('section', { class: 'panel stack' }, pickAcct.wrap, h('div', { class: 'figs' }, [[plan.fresh.length, 'new'], [plan.already, 'already here'], [odd.length, 'worth checking'], [late, 'older, left out'], [plan.pending, 'pending, skipped'], [bad + (p.missed || 0), 'not readable']].filter(([n], i) => n || !i).map(([n, w]) => h('div', { class: 'fig' }, h('b', null, n.toLocaleString('en-US')), h('span', { class: 'soft' }, w)))),
     wrong && h('p', { class: 'bad', role: 'alert' }, h('b', null, `This does not look like ${name}. `), doubt),
     better && h('div', { class: 'btns' }, btn(`Use ${better.name} instead`, () => { choose(p, better.id); redraw(); }, 'main')),
+    end && endsAt(end),
     p.signature === 'pic' && h('p', null, 'Claude read these. Compare them with the pictures before you add them.'),
     p.check && (off ? h('p', { class: 'bad' }, `These rows are ${usd(Math.abs(off))} away from the statement's own balances. One may be missing, repeated or misread.`) : h('p', null, `The rows add up to the statement's own balances, ${usd(p.check.open)} to ${usd(p.check.close)}.`)),
     gap && h('p', { class: gap.sure ? 'bad' : 'warn' }, `${gap.sure ? 'Some transactions are missing' : 'There may be days missing'} between ${fullDate(gap.from)}, the newest one already in ${name}, and ${fullDate(gap.to)}, where this begins. ${gap.sure ? 'The bank\'s running balance does not carry on from there.' : 'If the account was used in between, those are not here.'} You can add these now, then download again from ${shortDate(gap.from)}. Nothing is added twice.`),
