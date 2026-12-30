@@ -9,6 +9,7 @@ export const HELP = {
     date: 'Storehouse takes this balance as the end of that day, and moves it only for transactions dated later. If you pick today, a pending charge that posts with an earlier date would be missed. You can still import older months. To see balances for those months too, add one from an old statement later, on the account\'s own page.',
     late: 'Banks often add more charges to a day after you looked. Storehouse cannot tell whether the balance you typed already had these in it. The figure that matches the bank settles it, and later imports carry on from there by themselves.',
     owed: 'Tick this for credit cards, loans and mortgages. The balance is then subtracted from your net worth. Leave it empty for money or things you own.',
+    daily: 'The daily update lists the accounts that want a file or a new balance. Untick this for one you rarely update, like a house or a retirement plan.',
     live: 'Ticked: the balance moves by itself as you import this account\'s transactions. That suits checking and credit cards. Not ticked: you type a new balance now and then. That suits savings, retirement and the house.',
     quick: 'Quick cash is money you could spend this week, like checking and savings. Leave this empty for retirement accounts, a house, a car, or money you do not want to count on.',
     counts: 'Net worth is everything you own minus everything you owe. Leave this ticked for nearly every account. Take the tick away for one you only want to watch, such as money you hold for someone else.',

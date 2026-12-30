@@ -92,6 +92,8 @@ These are the same steps the app shows under Settings, Setup steps. Do them in a
 2. **Use screenshots.** Choose one or more pictures and Claude reads them with your own key, for a few cents. Overlap them a little when you scroll, and Storehouse joins them and drops the repeats. Crop out account numbers first.
 3. **Without a key,** let your device copy the words out of the picture, then paste them. On an iPhone, iPad or Mac, press and hold the words. On Android, use Google Lens. On Windows, use Text actions in the Snipping Tool.
 
+**The dates in the file.** The import page says which days a file covers. When it stops more than a month ago, or well before the newest transaction already in that account, Storehouse says so, because a bank's download page can hand over last year by mistake. That holds for every kind of file and every account.
+
 **Only the recent ones.** Some banks hand over years of transactions every time. **How far back to go**, on the import page and under Settings, leaves out anything older than the last 30, 45, 60 or more days. Storehouse says how many were left out, and can bring them in just once. If you have not imported an account for longer than that, it goes back to where you left off, so no days are skipped.
 
 **Check before you add.** Choose any row to correct it or leave it out. Rows that are hard to read, or that look like something already in that account, are listed first under Worth checking. Pending charges wait until they post.
@@ -125,6 +127,14 @@ If copies are already here, **Review** says so and shows each pair. The one with
 **Accounts > From a picture** reads account balances from screenshots, to add accounts or update the ones you have. The same choice is on **Enter balances**. It saves the most work when one page lists several accounts. For one or two, typing is quicker.
 
 It uses your own Claude key, and the app says what is sent and waits for you to choose Send. You then see each figure beside the picture and say which account it goes to. Storehouse prefers a Current balance over an Available one, says when only an older or available figure was showing, and shows how far each balance moves from what it had. Nothing is saved until you choose Save, and Undo takes it back. An account's last digits are shown to tell two alike accounts apart, and are never saved.
+
+### The daily update
+
+The first time you unlock Storehouse each day, one list shows every open account: the ones that want a bank file, and the ones that want a balance. Drop files on it one at a time or together. Storehouse works out which account each one is for, and asks when it cannot tell. Type the balances you have.
+
+**Done for today** saves it all at once. Anything left empty is skipped, and the list stays away until tomorrow, for everyone who shares the household. **Not now** only closes it: it comes back the next time you unlock, and Home has a button for it. Nothing is saved until you choose Done.
+
+Leave an account out by editing it and unticking **Ask for it in the daily update**. Turn the whole thing off under Settings.
 
 ### Days you skip
 

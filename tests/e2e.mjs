@@ -1,6 +1,6 @@
 // Drives the real app in Chrome. Run: node tests/e2e.mjs [path to the playwright package]
 // Google and the portal's shared files are stood in for, so nothing leaves this machine. Port 8234.
-// PART=house, move, sample, speed, link, read or start runs one part, so they can run side by side.
+// PART=house, move, sample, speed, link, read, start or daily runs one part, so they can run side by side.
 import { createRequire } from 'node:module';
 import http from 'node:http';
 import fs from 'node:fs';
@@ -12,7 +12,7 @@ import { writeWorkbook } from '../js/core/xlsx.js';
 import { BANK, CARD, pdf } from './makepdf.mjs';
 
 const { chromium } = createRequire(import.meta.url)(process.argv[2] || 'playwright');
-const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..'), TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.mjs': 'text/javascript' }, PARTS = ['house', 'move', 'sample', 'speed', 'link', 'read', 'start'], PART = process.env.PART || '', PORT = 8234 + Math.max(0, PARTS.indexOf(PART)), URL_ = `http://localhost:${PORT}/`;
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..'), TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.mjs': 'text/javascript' }, PARTS = ['house', 'move', 'sample', 'speed', 'link', 'read', 'start', 'daily'], PART = process.env.PART || '', PORT = 8234 + Math.max(0, PARTS.indexOf(PART)), URL_ = `http://localhost:${PORT}/`;
 const server = http.createServer((q, s) => { const f = path.join(ROOT, decodeURIComponent(q.url.split('?')[0]).replace(/\/$/, '/index.html')); try { const b = fs.readFileSync(f); s.writeHead(200, { 'content-type': TYPES[path.extname(f)] || 'text/plain' }); s.end(b); } catch (e) { s.writeHead(404); s.end(); } }).listen(PORT);
 const browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
 const STUB = { 'save.js': '', 'models.js': 'window.AppModels={get:async()=>"test-model",fill(){},effort:()=>null};', 'keys.js': 'window.AppKeys={has:()=>false,get:async()=>"",mountSettings(){}};' };
@@ -160,6 +160,44 @@ await t('a fresh copy is compared and caught up', async () => {
 });
 
 // ---------- every way to a first household ----------
+await part('daily', async () => {
+const q = await open({ width: 1280 }), D = q.locator('dialog.daily'), said = x => q.waitForFunction(w => (document.querySelector('dialog.daily') || {}).innerText?.replace(/\s+/g, ' ').includes(w), x).catch(async () => { throw new Error(`no "${x}" in ${await q.locator('body').innerText()}`); });
+const unlock = async () => { await q.reload(); await q.getByLabel('Passphrase').fill(PASS); await tap(q, 'Unlock'); await q.waitForSelector('.nav'); }, pick = async file => { const [c] = await Promise.all([q.waitForEvent('filechooser'), D.getByRole('button', { name: 'Choose files', exact: true }).click()]); await c.setFiles(file); };
+const drop = (name, body) => q.evaluate(([n, b]) => { const d = new DataTransfer(); d.items.add(new File([b], n, { type: 'text/csv' })); document.querySelector('.dropbox').dispatchEvent(new DragEvent('drop', { dataTransfer: d, bubbles: true, cancelable: true })); }, [name, body]), jar = D.getByLabel('Coin jar, balance');
+let at;
+const bank = (from, to) => 'Date,Description,Amount\n' + at.slice(from, to).map(([d, n]) => `${d},SHOP ${n},-${n}.25`).join('\n'), figures = () => q.evaluate(async () => { const { db, bal, today } = await import('./js/state.js'); return [db.h.txns.length, bal().on('side', today()), bal().on('jar', today()), db.h.set.dailyDone === today()]; });
+await t('the daily update opens after unlocking, and finds the account of a dropped file', async () => {
+  await tap(q, /Start my own/); await q.getByLabel('Choose a passphrase').fill(PASS); await q.getByLabel('Type it again').fill(PASS); await tap(q, 'Create it'); await q.waitForSelector('.nav');
+  at = await q.evaluate(async () => {
+    const { db, today } = await import('./js/state.js'), { add } = await import('./js/data/db.js'), { addDays } = await import('./js/core/dates.js'), days = Array.from({ length: 12 }, (_, i) => [addDays(today(), i - 12), i + 10]), acct = (id, o) => ({ id, set: { t: 'acct', del: false, order: 0, ...o } });
+    await db.save([acct('side', { name: 'Side bank', kind: 'checking', live: true }), acct('card', { name: 'Big card', kind: 'card', live: true, owed: true }), acct('jar', { name: 'Coin jar', kind: 'cash' }), acct('home', { name: 'The house', kind: 'property', quiet: true }), add('bal', { acct: 'side', date: addDays(today(), -20), cents: 100000 }), add('bal', { acct: 'jar', date: addDays(today(), -20), cents: 2500 }),
+      ...days.slice(0, 8).map(([d, n], i) => add('txn', { acct: 'side', date: d, desc: 'SHOP ' + n, amt: -(n * 100 + 25), cat: '', seq: i, batch: addDays(today(), -4) + 'T18:00:00.000Z' }))], 'x'); return days;
+  });
+  ok(!await D.count()); await unlock(); await said('Side bank'); await said('Big card'); await said('Coin jar'); ok(!(await D.innerText()).includes('The house'));
+  await drop('side.csv', bank(4, 12)); await said('4 new'); eq(await D.getByLabel('Account for side.csv').inputValue(), 'side'); eq((await figures())[0], 8, 'nothing is saved yet');
+});
+await t('a file nobody can place is asked about, and typed figures wait through a closer look', async () => {
+  await jar.fill('31'); await said('Up $6 '); if (process.env.SHOTS) await D.screenshot({ path: process.env.SHOTS + '/daily.png' });
+  await pick({ name: 'other.csv', mimeType: 'text/csv', buffer: Buffer.from('When,What,Money out,Money in\n12/01/2025,OLD SHOP,5.00,\n12/02/2025,OLD SHOP TWO,6.00,') }); await D.getByLabel('Account for other.csv').waitFor();
+  await tap(q, 'Done for today'); await said('other.csv still needs an answer'); await D.getByLabel('Account for other.csv').selectOption({ label: 'Big card' }); await said('This stops at Dec 2, 2025');
+  await D.getByRole('button', { name: 'Look closer at side.csv' }).click(); await q.waitForSelector('text=Reading side.csv'); await tap(q, "Back to today's update"); await D.waitFor(); eq(await jar.inputValue(), '31'); await said('4 new');
+  await D.getByRole('button', { name: 'Leave out other.csv' }).click(); await q.waitForTimeout(100); ok(!(await D.innerText()).includes('other.csv'));
+});
+await t('Not now keeps what is there, a bad figure is refused, and a picture goes to the import page and back', async () => {
+  await tap(q, 'Not now'); await D.waitFor({ state: 'detached' }); await go(q, 'home'); await tap(q, 'Open the daily update'); await said('4 new'); await jar.fill('abc'); await tap(q, 'Done for today'); await said('Coin jar should be an amount'); await jar.fill('31');
+  await pick({ name: 'shot.png', mimeType: 'image/png', buffer: await q.screenshot() }); await said('needs the import page'); await tap(q, 'Open it there'); await q.waitForSelector('text=sends this picture'); await go(q, 'home'); await said('4 new');
+});
+await t('Done saves everything once, skips the rest, and does not come back until tomorrow', async () => {
+  await tap(q, 'Done for today'); await q.waitForSelector('text=4 transactions added, 1 balance saved'); eq(await figures(), [12, 100000 - at.reduce((n, d) => n + d[1] * 100 + 25, 0), 3100, true]);
+  await q.waitForTimeout(300); await unlock(); await q.waitForTimeout(400); eq(await D.count(), 0); ok(!(await main(q)).includes('is not finished'));
+  await go(q, 'daily'); await said('Done today'); await tap(q, 'Not now'); eq(await q.evaluate(() => location.hash), '#/home');
+  await q.evaluate(async () => { const { db, today } = await import('./js/state.js'), { addDays } = await import('./js/core/dates.js'); await db.save([{ id: 'set', set: { dailyDone: addDays(today(), -1) } }]); }); await unlock(); await said('Side bank');
+});
+await t('it fits a phone, and can be turned off', async () => {
+  await q.setViewportSize({ width: 375, height: 740 }); await drop('side.csv', bank(4, 12)); await said('side.csv: 0 new, 8 already here'); eq(await D.evaluate(d => d.scrollWidth - d.clientWidth), 0); eq(await D.locator('button').evaluateAll(l => l.filter(b => b.offsetParent && b.getBoundingClientRect().height < 43.5).map(b => b.textContent)), []);
+  if (process.env.SHOTS) await q.screenshot({ path: process.env.SHOTS + '/daily-phone.png' }); await q.keyboard.press('Escape'); await q.waitForTimeout(100); await go(q, 'settings'); await q.getByLabel('Open the daily update once a day').uncheck(); await q.waitForTimeout(200); await unlock(); await q.waitForTimeout(400); eq(await D.count(), 0); await q.context().close();
+});
+});
 await part('start', async () => {
 const create = async q => { await q.waitForSelector('text=Start your household'); await q.getByLabel('Household name').fill('Test house'); await q.getByLabel('Choose a passphrase').fill(PASS); await q.getByLabel('Type it again').fill(PASS); await tap(q, 'Create it'); };
 const own = (q, where) => q.locator(where).getByRole('button', { name: 'Start my own' }).click();
@@ -500,8 +538,8 @@ await t('a download that skips days says so', async () => {
 });
 await t('last year handed over by mistake says where the file stops', async () => {
   const old = { name: 'old.csv', mimeType: 'text/csv', buffer: Buffer.from('Transaction Date,Posted Date,Card No.,Description,Category,Debit,Credit\n2025-12-28,2025-12-29,0000,OLD SHOP,Dining,8.00,\n2025-12-27,2025-12-29,0000,OLDER SHOP,Dining,9.00,') };
-  await go(p, 'import'); await pick('Choose files', old); await p.waitForSelector('main [name=acct]'); await acct('Card'); await see('This file stops at Dec 29, 2025'); await tap(p, 'Cancel');
-  await pick('Choose files', [old, { name: 'late.csv', mimeType: 'text/csv', buffer: Buffer.from('Date,Description,Amount\n12/26/2026,LATE SHOP,8.00') }]); await see('2 files to bring in'); await p.getByLabel('Account for old.csv').selectOption({ label: 'Card' }); await see('This file stops at Dec 29, 2025'); await tap(p, 'Cancel');
+  await go(p, 'import'); await pick('Choose files', old); await p.waitForSelector('main [name=acct]'); await acct('Card'); await see('This stops at Dec 29, 2025'); await tap(p, 'Cancel');
+  await pick('Choose files', [old, { name: 'late.csv', mimeType: 'text/csv', buffer: Buffer.from('Date,Description,Amount\n12/26/2026,LATE SHOP,8.00') }]); await see('2 files to bring in'); await p.getByLabel('Account for old.csv').selectOption({ label: 'Card' }); await see('This stops at Dec 29, 2025'); await tap(p, 'Cancel');
 });
 await t('a PDF, a scan, a picture and a table can be chosen together', async () => {
   await go(p, 'import'); await pick('Choose files', [{ name: 'statement.pdf', mimeType: 'application/pdf', buffer: pdf(BANK) }, { name: 'scan.pdf', mimeType: 'application/pdf', buffer: pdf([]) }, await shot(700, 'one.png'), { name: 'late.csv', mimeType: 'text/csv', buffer: Buffer.from('Date,Description,Amount\n12/26/2026,LATE SHOP,8.00') }]);

@@ -271,3 +271,13 @@ dialog .dhead h2 { flex: 1; }
 .thumbs.big { max-height: 480px; overflow: auto; }
 .thumbs.big img { width: min(100%, 380px); height: auto; }
 .acts { display: flex; flex-wrap: wrap; gap: 0 16px; }
+.dropbox { border: 2px dashed var(--edge); border-radius: 10px; background: var(--field); padding: 16px; text-align: center; }
+.dropbox .btn { margin-top: 10px; }
+body.drop .dropbox { border-color: var(--bar); background: var(--pick); }
+.daily input.money { width: 140px; }
+.daily section h3 { margin-top: 18px; }
+.daily .last { position: sticky; bottom: 0; background: var(--card); border-top: 1px solid var(--line); padding: 10px 0 calc(12px + env(safe-area-inset-bottom)); margin-top: 14px; }
+.daily .last .btns { margin-top: 0; }
+.daily .last .error { margin-bottom: 8px; }
+dialog.daily form { padding-bottom: 0; }
+@media (min-width: 640px) { dialog.daily { width: 640px; } }

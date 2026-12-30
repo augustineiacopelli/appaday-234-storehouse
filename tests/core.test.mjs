@@ -1,3 +1,4 @@
+import { dailyDue, dailyList } from '../js/core/daily.js';
 import { t, done, eq, ok } from './lib.mjs';
 import * as D from '../js/core/dates.js';
 import * as M from '../js/core/money.js';
@@ -331,5 +332,12 @@ await t('words stay readable in every color, light and dark', () => {
     const a = '#' + [r, g, b].map(x => x.toString(16).padStart(2, '0')).join(''), p = palette(a, dark), on = [p.page, p.card, p.field, p.pick], least = (c, list, want) => list.forEach(s => ok(contrast(c, s) >= want, `${a} ${dark} ${c} on ${s}: ${contrast(c, s).toFixed(2)}`));
     least(p.ink, on, 7); for (const k of ['soft', 'link', 'bad', 'warn']) least(p[k], on, 4.5); least(p['on-deep'], [p.deep], 7); least(p['on-deep-soft'], [p.deep], 4.5); least(p.bar, [p.card], 3); least(p.two, [p.card], 3); least(p.edge, [p.card, p.field], 3); n++;
   } eq(n, 432);
+});
+await t('the daily update lists open accounts, and is due until it is done', () => {
+  const at = '2026-12-30T15:00:00.000Z', base = [{ id: 'set', t: 'set', timezone: 'America/Chicago' }, { id: 'a', t: 'acct', name: 'Bank', live: true, order: 0 }, { id: 'b', t: 'acct', name: 'Jar', order: 1 }, { id: 'c', t: 'acct', name: 'House', quiet: true, order: 2 }, { id: 'd', t: 'acct', name: 'Gone', closed: '2026-01-01', order: 3 }, { id: 'x', t: 'txn', acct: 'a', date: '2026-12-27', amt: -5, batch: '2026-12-28T15:00:00.000Z' }, { id: 'y', t: 'bal', acct: 'b', date: '2026-12-20', cents: 500 }];
+  const run = (...more) => { const h = household([...base, ...more]), b = balances(h); return [dailyList(h, b, '2026-12-30').map(x => [x.acct.id, x.file, x.done, x.through, x.last]), dailyDue(h, b, '2026-12-30')]; };
+  eq(run(), [[['a', true, false, '2026-12-27', ''], ['b', false, false, '', '2026-12-20']], true]);
+  eq(run({ id: 'z', t: 'txn', acct: 'a', date: '2026-12-29', amt: -5, batch: at }, { id: 'w', t: 'bal', acct: 'b', date: '2026-12-30', cents: 700 }), [[['a', true, true, '2026-12-29', ''], ['b', false, true, '', '2026-12-30']], false]);
+  eq(run({ ...base[0], dailyDone: '2026-12-30' })[1], false); eq(run({ ...base[0], dailyDone: '2026-12-29' })[1], true); eq(run({ ...base[0], daily: false })[1], false);
 });
 done('core');

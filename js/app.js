@@ -19,6 +19,7 @@ import { recap } from './ui/recap.js';
 import { history as recentChanges } from './ui/history.js';
 import { morning } from './ui/morning.js';
 import { shots } from './ui/shots.js';
+import { dailyPage, moved, offer, takes } from './ui/daily.js';
 import { compare, movein } from './ui/movein.js';
 import { forgot, join, locked, openSample, setup, start, welcome } from './ui/welcome.js';
 import { startTheme } from './ui/theme.js';
@@ -27,13 +28,13 @@ import { endTour, tour } from './ui/tour.js';
 const PORTFOLIO = 'https://augustineiacopelli.github.io/appaday/';
 // [screen, tab, keeps typing]. A screen that keeps typing is not redrawn when a sync arrives.
 const ROUTES = {
-  home: [home, 'home'], activity: [activity, 'activity'], import: [importer, 'activity', true], budget: [budget, 'budget'], plan: [plan, 'budget', true], accounts: [accounts, 'accounts'], account: [account, 'accounts'], balances: [quickEntry, 'accounts', true], shots: [shots, 'accounts', true],
+  home: [home, 'home'], daily: [dailyPage, 'home'], activity: [activity, 'activity'], import: [importer, 'activity', true], budget: [budget, 'budget'], plan: [plan, 'budget', true], accounts: [accounts, 'accounts'], account: [account, 'accounts'], balances: [quickEntry, 'accounts', true], shots: [shots, 'accounts', true],
   more: [more, 'more'], review: [review, 'more'], copies: [copiesPage, 'more'], history: [recentChanges, 'more'], rules: [rules, 'more'], flags: [flags, 'more'], bills: [bills, 'more'], subs: [subs, 'more'], charts: [charts, 'home'], goals: [goals, 'more'], debt: [debt, 'more'], rates: [ratesPage, 'more'], reports: [reports, 'more'], recap: [recap, 'more'], payroll: [payroll, 'more'], notes: [notes, 'more'], statement: [statement, 'more', true], tour: [tour, 'more'],
   settings: [settings, '', true], people: [people, ''], categories: [categories, ''], sharing: [sharing, '', true], email: [morning, '', true], backup: [backup, ''], setup: [setup, ''], movein: [movein, 'more', true], compare: [compare, 'more', true]
 };
 const TABS = [['home', 'Home'], ['activity', 'Activity'], ['budget', 'Budget'], ['accounts', 'Accounts'], ['more', 'More']];
 // Shown beside the tabs when there is room, because the daily work happens at a computer.
-const TASKS = [['import', 'Import a file'], ['balances', 'Enter balances'], ['review', 'Review'], ['bills', 'Bills ahead'], ['subs', 'Subscriptions'], ['charts', 'Charts'], ['reports', 'Reports']];
+const TASKS = [['daily', 'Daily update'], ['import', 'Import a file'], ['balances', 'Enter balances'], ['review', 'Review'], ['bills', 'Bills ahead'], ['subs', 'Subscriptions'], ['charts', 'Charts'], ['reports', 'Reports']];
 const root = document.getElementById('app');
 let status = 'new', shown = '', stale = false;
 
@@ -101,14 +102,14 @@ db.on(why => {
   if (why === 'sync') { if ((ROUTES[where().name] || [])[2]) return; if (typing()) { stale = true; return; } }
   if (why === 'edit') { sync.edited(); courier.edited(); }
   if (why === 'sync') courier.edited();
-  if (why === 'open') { shown = ''; if (db.mode === 'own') { sync.connect(); courier.run(); } }
+  if (why === 'open') { shown = ''; if (db.mode === 'own') { sync.connect(); courier.run(); if (status === 'locked') setTimeout(offer, 60); } }
   // Several saves in one tap draw once.
   clearTimeout(render.soon); render.soon = setTimeout(render);
 });
 sync.on(state => { drawState(); if (state === 'toonew') render(); });
 const flush = () => setTimeout(() => { if (stale && !typing()) render(); });
 document.addEventListener('focusout', flush); document.addEventListener('dialogclosed', flush);
-window.addEventListener('hashchange', () => { view.arrange = ''; document.querySelectorAll('dialog[open]').forEach(d => d.close()); if (where().name !== 'import') { view.imp = null; view.pics = null; } if (where().name !== 'shots') view.shots = null; render(); });
+window.addEventListener('hashchange', () => { view.arrange = ''; document.querySelectorAll('dialog[open]').forEach(d => d.close()); if (where().name !== 'import') { view.imp = null; view.pics = null; } if (where().name !== 'shots') view.shots = null; render(); moved(where().name); });
 window.addEventListener('online', () => sync.run());
 window.addEventListener('focus', () => { if (db.mode === 'own') sync.run(); });
 window.addEventListener('unhandledrejection', e => { console.error(e.reason); toast('Something went wrong. Your last change may not be saved.'); });
@@ -122,7 +123,7 @@ document.addEventListener('keydown', e => {
 const carriesFile = e => db.mode !== 'none' && e.dataTransfer && [...e.dataTransfer.types].includes('Files');
 document.addEventListener('dragover', e => { if (carriesFile(e)) { e.preventDefault(); document.body.classList.add('drop'); } });
 document.addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.classList.remove('drop'); });
-document.addEventListener('drop', e => { document.body.classList.remove('drop'); if (carriesFile(e)) { e.preventDefault(); if (e.dataTransfer.files.length && !document.querySelector('dialog[open]')) dropped([...e.dataTransfer.files]); } });
+document.addEventListener('drop', e => { document.body.classList.remove('drop'); if (carriesFile(e)) { e.preventDefault(); const files = [...e.dataTransfer.files]; if (files.length && !takes(files) && !document.querySelector('dialog[open]')) dropped(files); } });
 
 // ---------- lock after time out of sight ----------
 let hiddenAt = 0;
@@ -130,7 +131,7 @@ const late = () => hiddenAt && Date.now() - hiddenAt > (db.h.set.lockMinutes || 
 document.addEventListener('visibilitychange', () => {
   if (db.mode !== 'own') return;
   if (document.hidden) { hiddenAt = Date.now(); setTimeout(() => { if (document.hidden && late()) location.reload(); }, (db.h.set.lockMinutes || 15) * 60000 + 500); }
-  else { if (late()) { location.reload(); return; } hiddenAt = 0; const d = view.day, now = new Date().toDateString(); view.day = now; if (d && d !== now) render(); sync.run(); }
+  else { if (late()) { location.reload(); return; } hiddenAt = 0; const d = view.day, now = new Date().toDateString(); view.day = now; if (d && d !== now) { render(); offer(); } sync.run(); }
 });
 
 // ---------- start ----------

@@ -97,7 +97,7 @@ await t('balances: request and answers', () => {
 await t('days left out between two downloads', () => {
   const was = [{ date: '2026-12-10', amt: -100, bal: 5000 }], r = (date, amt, bal) => [{ date, desc: 'x', amt, bal }];
   eq(I.gapBefore(r('2026-12-20', -500, 4500), was), null, 'the balance carries on'); eq(I.gapBefore(r('2026-12-11', -500, 4000), was), { from: '2026-12-10', to: '2026-12-11', sure: true });
-  eq(I.endsEarly([{ date: '2025-12-30' }, { date: '2025-01-02' }], '2026-12-30', '2026-12-26'), '2025-12-30'); eq(I.endsEarly([{ date: '2026-12-27' }], '2026-12-30', '2026-12-26'), ''); eq(I.endsEarly([{ date: '2026-10-02' }], '2026-12-30', '2026-10-02'), ''); eq(I.endsEarly([], '2026-12-30', ''), '');
+  eq(I.endsEarly([{ date: '2025-12-30' }, { date: '2025-01-02' }], '2026-12-30', '2026-12-26'), '2025-12-30'); eq(I.endsEarly([{ date: '2026-12-27' }], '2026-12-30', '2026-12-26'), ''); eq(I.endsEarly([{ date: '2026-12-10' }], '2026-12-30', '2026-12-26'), '2026-12-10', 'behind what is here'); eq(I.endsEarly([{ date: '2026-12-10' }], '2026-12-30', ''), ''); eq(I.endsEarly([{ date: '2026-12-22' }], '2026-12-30', '2026-12-26'), ''); eq(I.endsEarly([{ date: '2026-10-02' }], '2026-12-30', '2026-10-02'), ''); eq(I.endsEarly([], '2026-12-30', ''), '');
   eq(I.gapBefore(r('2026-12-13', -500), was), { from: '2026-12-10', to: '2026-12-13', sure: false }); eq(I.gapBefore(r('2026-12-11', -500), was), null); eq(I.gapBefore(r('2026-12-09', -500), was), null); eq(I.gapBefore(r('2026-12-20', -5), []), null);
 });
 await t('gaps in a running balance, and the rows that fill them', () => {
@@ -116,5 +116,10 @@ await t('which account a file belongs to', () => {
 await t('how far back an import goes', () => {
   const t = (date, more) => ({ date, ...more }), T = '2026-12-28'; eq(I.importFrom(0, T, []), ''); eq(I.importFrom(undefined, T, []), ''); eq(I.importFrom(30, T, []), '2026-11-28');
   eq(I.importFrom(30, T, [t('2026-12-20', { batch: 'x' })]), '2026-11-28'); eq(I.importFrom(30, T, [t('2026-10-03', { batch: 'x' }), t('2026-11-01', {})]), '2026-10-03', 'picks up where the last import ended'); eq(I.importFrom(30, T, [t('2024-05-01', { src: 'xls' })]), '2026-11-28', 'a spreadsheet does not pull in years');
+});
+await t('a file for the wrong dates is noticed in every kind of file', () => {
+  const now = '2026-12-30', kinds = { csv: 'Date,Description,Amount\n12/28/2025,OLD SHOP,-8.00\n12/27/2025,OLDER SHOP,-9.00', tsv: 'Date\tDescription\tAmount\n12/28/2025\tOLD SHOP\t-8.00\n12/27/2025\tOLDER SHOP\t-9.00', ofx: '<OFX><STMTRS><ACCTID>0000<STMTTRN><DTPOSTED>20251228<TRNAMT>-8.00<NAME>OLD SHOP</STMTTRN></STMTRS></OFX>',
+    qif: '!Type:Bank\nD12/28/2025\nT-8.00\nPOLD SHOP\n^\n', list: 'OLD SHOP\nDec 28, 2025\n$8.00\nOLDER SHOP\nDec 27, 2025\n$9.00' };
+  for (const k in kinds) { const x = I.readBankText(kinds[k], now), rows = x.kind === 'table' ? I.tableRows(x.table.rows, I.guessFormat(x.table, false, now)).rows : x.statements[0].rows; eq(I.endsEarly(rows, now, '2026-12-26'), '2025-12-28', k); }
 });
 done('reading');

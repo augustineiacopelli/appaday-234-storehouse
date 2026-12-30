@@ -246,11 +246,12 @@ export function importFrom(days, today, stored) {
   return last && last < cut ? last : cut;
 }
 
-// The newest day in a file that stops more than a month ago, or ''. A bank's download page can hand over last year by mistake.
+// The newest day in a file that is not up to date, or ''. A bank's download page can hand over last year by mistake.
+// It counts when that is more than a month ago, or more than a week behind the newest day already here (newest).
 // An account nobody has used since is not one: its file ends on the newest day already here.
 export function endsEarly(rows, today, newest) {
   const end = rows.reduce((d, r) => (r.date && r.date > d ? r.date : d), '');
-  return end && end < addDays(today, -31) && end !== newest ? end : '';
+  return end && end !== newest && (end < addDays(today, -31) || newest && end < addDays(newest, -7)) ? end : '';
 }
 
 // ---------- OFX and QFX ----------

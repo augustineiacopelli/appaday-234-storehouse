@@ -73,19 +73,27 @@ function start(files, acct, missed = []) {
 }
 
 // ---------- files of every kind ----------
-const isPdf = f => /\.pdf$/i.test(f.name) || f.type === 'application/pdf', clearToasts = () => document.querySelectorAll('.toast').forEach(t => t.parentNode.removeChild(t));
+const isPicture = f => PICTURE.test(f.name) || /^image\//.test(f.type), isPdf = f => /\.pdf$/i.test(f.name) || f.type === 'application/pdf', clearToasts = () => document.querySelectorAll('.toast').forEach(t => t.parentNode.removeChild(t));
 export async function openFiles(files, acct) {
-  const pics = files.filter(f => PICTURE.test(f.name) || /^image\//.test(f.type)), rest = files.filter(f => !pics.includes(f));
+  const pics = files.filter(isPicture), rest = files.filter(f => !pics.includes(f));
   try {
     if (!rest.length) { await addPictures(pics, acct); return; }
     if (files.length === 1 && isPdf(rest[0])) { await openPdf(rest[0], acct); return; }
     if (files.length === 1) { start([{ name: rest[0].name, parts: await partsOf(rest[0]) }], acct); return; }
     // Several at once can be for several accounts, so each file speaks for itself.
     toast('Reading the files...');
-    const read = [], missed = pics.map(f => ({ name: f.name, why: 'Pictures are read on their own. Add these files first, then choose the pictures.' }));
-    for (const f of rest) { try { read.push({ name: f.name, parts: isPdf(f) ? await pdfRows(f) : await partsOf(f) }); } catch (e) { missed.push({ name: f.name, why: e.locked ? 'This PDF is locked. Open it on its own to type its password.' : e.message || 'That file could not be read.' }); } }
+    const { read, missed } = await readSome(files);
     clearToasts(); start(read, '', missed);
   } catch (e) { toast(e.message || 'That file could not be read.'); }
+}
+// Reads each file by itself. missed says why one could not be, and alone when opening it by itself on the import page may do it.
+async function readSome(files) {
+  const read = [], missed = [];
+  for (const f of files) {
+    if (isPicture(f)) { missed.push({ name: f.name, file: f, alone: true, why: 'Pictures are read on their own. Add these files first, then choose the pictures.' }); continue; }
+    try { read.push({ name: f.name, parts: isPdf(f) ? await pdfRows(f) : await partsOf(f) }); } catch (e) { missed.push({ name: f.name, file: f, alone: isPdf(f), why: e.locked ? 'This PDF is locked. Open it on its own to type its password.' : e.message || 'That file could not be read.' }); }
+  }
+  return { read, missed };
 }
 async function partsOf(f) {
   if (/\.xlsx$/i.test(f.name)) return bookParts(f);
@@ -228,50 +236,59 @@ function weighAll(s) {
   });
   return out;
 }
-const endsAt = end => h('p', { class: 'warn' }, h('b', null, `This file stops at ${fullDate(end)}. `), 'Nothing in it is newer than that. If you expected recent transactions, download it again and check the dates, and the year, on the bank\'s page.');
+const endsAt = w => h('p', { class: 'warn' }, h('b', null, `This stops at ${fullDate(w.end)}. `), w.newest > w.end ? `${w.name} already has transactions through ${fullDate(w.newest)}. ` : 'Nothing in it is newer than that. ', 'If you expected recent transactions, download it again and check the dates, and the year, on the bank\'s page.');
+// How many rows a file has and the days they cover, so one for the wrong dates shows itself.
+const covers = got => { const d = got.rows.filter(r => r.date).map(r => r.date).sort(); return d.length > 0 && h('p', { class: 'soft' }, `${plural(got.rows.length, 'transaction')}, ${fullDate(d[0])} to ${fullDate(d[d.length - 1])}`); };
 const nameOf = p => p.name + (p.label ? ', ' + p.label : ''), plural = (n, one, more) => `${n.toLocaleString('en-US')} ${n === 1 ? one : more || one + 's'}`;
 const finish = (added, left, stay) => { toast(`${added} added${left ? `, ${left} to sort` : ''}`, 'Undo', () => db.undo()); if (!stay) location.hash = left || db.h.accts.some(a => { const x = a.live && !a.closed && bal().unsure(a.id, today()); return x && x.later; }) ? '#/review' : '#/activity'; };
 
 // ---------- several files: one list, an account for each, one button ----------
-function basket(s) {
-  const H = db.h, redraw = () => view.redraw(), all = weighAll(s), sure = p => { const w = all.get(p); return w && (!w.wrong || p.sure === p.acct) ? w : null; };
-  const go_ = s.parts.filter(p => sure(p) && !sure(p).nothing), held = s.parts.filter(p => !sure(p)), count = go_.reduce((n, p) => n + all.get(p).plan.fresh.length + all.get(p).backs.length, 0), into = new Set(go_.map(p => p.acct)).size;
-  const drop = p => { s.parts = s.parts.filter(x => x !== p); if (!s.parts.length) view.imp = null; redraw(); };
-  const save = async () => {
-    const t0 = Date.now(), keep = { bals: [], fmts: [] }, order = [...all.keys()].filter(p => go_.includes(p)), left = go_.reduce((n, p) => n + all.get(p).plan.fresh.length - all.get(p).sorted, 0);
+// What can go in now (ready), what still needs an answer (held), and the changes that add the first.
+function sorted(s) {
+  const all = weighAll(s), sure = p => { const w = all.get(p); return w && (!w.wrong || p.sure === p.acct) ? w : null; }, ready = s.parts.filter(p => sure(p) && !sure(p).nothing), sum = f => ready.reduce((n, p) => n + f(all.get(p)), 0);
+  return { all, ready, held: s.parts.filter(p => !sure(p)), count: sum(w => w.plan.fresh.length + w.backs.length), left: sum(w => w.plan.fresh.length - w.sorted),
     // A moment apart, so each file can be undone by itself later. One save, so Undo right now takes them all back.
-    const changes = order.flatMap((p, i) => changesFor(all.get(p), new Date(t0 + i).toISOString(), keep));
+    changes() { const t0 = Date.now(), keep = { bals: [], fmts: [] }; return [...all.keys()].filter(p => ready.includes(p)).flatMap((p, i) => changesFor(all.get(p), new Date(t0 + i).toISOString(), keep)); } };
+}
+const tally = w => [[w.plan.fresh.length + w.backs.length, 'new'], [w.plan.already, 'already here'], [w.late, 'older, left out'], [w.odd.length, 'worth checking'], [w.plan.pending, 'pending, skipped'], [w.got.bad.length + (w.p.missed || 0), 'not readable']].filter(([n], i) => n || !i).map(([n, t]) => `${n.toLocaleString('en-US')} ${t}`).join(', ');
+// One file in the list. look opens it in full.
+function fileLine(all, p, { redraw, look, drop }) {
+  const w = all.get(p), ready = isReady(p), got = ready ? gotOf(p) : null, doubt = w && w.wrong && p.sure !== p.acct;
+  return h('li', { class: 'filed stack' }, h('h3', null, nameOf(p)), got && covers(got),
+    field({ k: 'acct', label: 'Which account is this?', type: 'select', help: HELP.imp.acct, options: acctOptions(p.acct, 'Choose an account'), props: { 'aria-label': `Account for ${nameOf(p)}` } }, p.acct, el => { choose(p, el.value); redraw(); }).wrap,
+    !ready && h('p', { class: 'warn' }, 'Storehouse needs you to say what its columns hold.'), ready && !p.acct && p.asked && h('p', { class: 'warn' }, 'More than one account could use this layout, so say which one it is.'),
+    doubt && h('p', { class: 'bad', role: 'alert' }, h('b', null, `This does not look like ${w.name}. `), w.doubt),
+    doubt && h('div', { class: 'btns' }, w.better && btn(`Use ${w.better.name} instead`, () => { choose(p, w.better.id); redraw(); }, 'main'), btn(`Yes, it is ${w.name}`, () => { p.sure = p.acct; redraw(); })),
+    w && !doubt && h('p', null, h('b', null, tally(w) + '.'), w.plan.fresh.length > 0 && ` Money out ${usd(w.flow(-1))}, money in ${usd(w.flow(1))}.`),
+    w && w.end && endsAt(w),
+    w && !doubt && w.gap && h('p', { class: w.gap.sure ? 'bad' : 'warn' }, `${w.gap.sure ? 'Some transactions are missing' : 'There may be days missing'} between ${fullDate(w.gap.from)} and ${fullDate(w.gap.to)}.`),
+    ready && p.table && !p.known && h('p', { class: 'soft' }, 'This layout is new here. Check that money out and money in look right.'),
+    h('div', { class: 'acts' }, linkBtn(ready ? 'Look closer' : 'Match the columns', look, { 'aria-label': `${ready ? 'Look closer at' : 'Match the columns of'} ${nameOf(p)}` }), linkBtn('Leave this file out', drop, { 'aria-label': `Leave out ${nameOf(p)}` })));
+}
+// The daily update reads and adds files with the same pieces.
+export const daily = { read: async (files, acct) => { const { read, missed } = await readSome(files); return { missed, parts: read.flatMap(f => f.parts.map(x => settleIn(f.name, x, acct))) }; }, sorted, fileLine, tally, nameOf, calm: (w, p) => !!w && !!p.known && !w.wrong && !w.end && !w.gap, openFiles, ACCEPT };
+function basket(s) {
+  const H = db.h, redraw = () => view.redraw(), { all, ready, held, count, left, changes } = sorted(s), into = new Set(ready.map(p => p.acct)).size;
+  const save = async () => {
+    const list = changes();
     s.parts = held; s.missed = []; if (!held.length) view.imp = null;
-    await db.save(changes, 'Import'); finish(count, left, held.length > 0); if (held.length) redraw();
+    await db.save(list, 'Import'); finish(count, left, held.length > 0); if (held.length) redraw();
   };
-  const line = p => {
-    const w = all.get(p), ready = isReady(p), got = ready ? gotOf(p) : null, dates = got ? got.rows.filter(r => r.date).map(r => r.date) : [], doubt = w && w.wrong && p.sure !== p.acct, look = () => { s.at = s.parts.indexOf(p); redraw(); scrollTo(0, 0); };
-    const says = !w ? [] : [[w.plan.fresh.length + w.backs.length, 'new'], [w.plan.already, 'already here'], [w.late, 'older, left out'], [w.odd.length, 'worth checking'], [w.plan.pending, 'pending, skipped'], [w.got.bad.length + (p.missed || 0), 'not readable']].filter(([n], i) => n || !i).map(([n, t]) => `${n.toLocaleString('en-US')} ${t}`).join(', ');
-    return h('li', { class: 'filed stack' }, h('h3', null, nameOf(p)), dates.length > 0 && h('p', { class: 'soft' }, `${plural(got.rows.length, 'transaction')}, ${fullDate(dates[0])} to ${fullDate(dates[dates.length - 1])}`),
-      field({ k: 'acct', label: 'Which account is this?', type: 'select', help: HELP.imp.acct, options: acctOptions(p.acct, 'Choose an account'), props: { 'aria-label': `Account for ${nameOf(p)}` } }, p.acct, el => { choose(p, el.value); redraw(); }).wrap,
-      !ready && h('p', { class: 'warn' }, 'Storehouse needs you to say what its columns hold.'), ready && !p.acct && p.asked && h('p', { class: 'warn' }, 'More than one account could use this layout, so say which one it is.'),
-      doubt && h('p', { class: 'bad', role: 'alert' }, h('b', null, `This does not look like ${w.name}. `), w.doubt),
-      doubt && h('div', { class: 'btns' }, w.better && btn(`Use ${w.better.name} instead`, () => { choose(p, w.better.id); redraw(); }, 'main'), btn(`Yes, it is ${w.name}`, () => { p.sure = p.acct; redraw(); })),
-      w && !doubt && h('p', null, h('b', null, says + '.'), w.plan.fresh.length > 0 && ` Money out ${usd(w.flow(-1))}, money in ${usd(w.flow(1))}.`),
-      w && w.end && endsAt(w.end),
-      w && !doubt && w.gap && h('p', { class: w.gap.sure ? 'bad' : 'warn' }, `${w.gap.sure ? 'Some transactions are missing' : 'There may be days missing'} between ${fullDate(w.gap.from)} and ${fullDate(w.gap.to)}.`),
-      ready && p.table && !p.known && h('p', { class: 'soft' }, 'This layout is new here. Check that money out and money in look right.'),
-      h('div', { class: 'acts' }, linkBtn(ready ? 'Look closer' : 'Match the columns', look, { 'aria-label': `${ready ? 'Look closer at' : 'Match the columns of'} ${nameOf(p)}` }), linkBtn('Leave this file out', () => drop(p), { 'aria-label': `Leave out ${nameOf(p)}` })));
-  };
+  const line = p => fileLine(all, p, { redraw, look: () => { s.at = s.parts.indexOf(p); redraw(); scrollTo(0, 0); }, drop: () => { s.parts = s.parts.filter(x => x !== p); if (!s.parts.length) view.imp = null; redraw(); } });
   const need = held.length ? `${plural(held.length, 'file')} still ${held.length === 1 ? 'needs' : 'need'} you. ${held.length === 1 ? 'It stays' : 'They stay'} here until you say.` : '';
   return h('div', null, crumbs('Import', '#/import'), head(plural(s.parts.length, 'file') + ' to bring in', btn('Cancel', () => { view.imp = null; redraw(); }, 'small')),
     s.missed.length > 0 && h('section', { class: 'panel' }, h('h2', null, 'Not read'), rows(s.missed.map(x => h('li', { class: 'row' }, h('span', { class: 'l' }, x.name, h('span', { class: 'soft' }, x.why)))))),
     s.parts.length > 0 && h('section', { class: 'panel' }, h('p', { class: 'soft prose' }, 'Say which account each file is for. Nothing is added until you press the button at the end.'), h('ul', { class: 'rows' }, s.parts.map(line))),
     s.parts.length > 0 && h('section', { class: 'panel stack' }, h('div', { class: 'filters' }, field({ k: 'reach', label: 'How far back to go', type: 'select', options: REACH, help: HELP.imp.days }, H.set.importDays, el => { s.parts.forEach(p => { p.older = false; }); db.save([{ id: 'set', set: { importDays: Number(el.value) } }], 'Import setting changed'); }).wrap),
-      need && h('p', { class: 'warn' }, need), h('div', { class: 'btns' }, btn(count || go_.length ? `Add ${count.toLocaleString('en-US')} to ${plural(into, 'account')}` : 'Nothing new to add', save, 'main', { disabled: !go_.length }), btn('Choose more files', () => pickFile(ACCEPT, f => openFiles(f, ''), true)))),
+      need && h('p', { class: 'warn' }, need), h('div', { class: 'btns' }, btn(count || ready.length ? `Add ${count.toLocaleString('en-US')} to ${plural(into, 'account')}` : 'Nothing new to add', save, 'main', { disabled: !ready.length }), btn('Choose more files', () => pickFile(ACCEPT, f => openFiles(f, ''), true)))),
     !s.parts.length && h('div', { class: 'btns' }, btn('Back', () => { view.imp = null; redraw(); }, 'main')));
 }
 
 function review(s) {
   const H = db.h, p = s.parts[s.at || 0], owed = isOwed(p), redraw = () => { p.memo = null; view.redraw(); };
-  const back = () => { s.at = null; p.memo = null; view.redraw(); scrollTo(0, 0); }, cancel = () => { view.imp = null; view.redraw(); };
+  const back = () => { s.at = null; p.memo = null; if (s.home) { location.hash = s.home; return; } view.redraw(); scrollTo(0, 0); }, cancel = () => { view.imp = null; view.redraw(); };
   const pickAcct = field({ k: 'acct', label: 'Which account is this?', type: 'select', help: HELP.imp.acct, options: acctOptions(p.acct, 'Choose an account') }, p.acct, el => { choose(p, el.value); redraw(); });
-  const top = [crumbs('Import', '#/import'), head(`Reading ${nameOf(p)}`, s.many ? btn('Back to all files', back, 'small') : btn('Cancel', cancel, 'small'))];
+  const top = [crumbs('Import', '#/import'), head(`Reading ${nameOf(p)}`, s.many ? btn(s.home ? 'Back to today\'s update' : 'Back to all files', back, 'small') : btn('Cancel', cancel, 'small'))];
   const ready = isReady(p);
   const matcher = p.table && (!p.known || !ready || p.edit) && h('section', { class: 'panel' }, askedTitle(ready ? 'Check the columns' : 'Match the columns', HELP.imp.columns), h('p', { class: 'soft prose' }, 'Say what each column holds. Storehouse remembers this layout for next time.'),
     h('div', { class: 'scroll' }, h('table', null, h('thead', null, h('tr', null, p.table.header.map((name, i) => h('th', null, String(name), h('select', { 'aria-label': `What ${name} holds`, style: 'min-width:130px;margin-top:4px', onchange: e => { const c = p.map.columns; for (const k in c) if (c[k] === i) delete c[k]; if (e.target.value) c[e.target.value] = i; if (e.target.value === 'date') p.map.dateStyle = guessDateStyle(p.table.rows, i); redraw(); } }, optionList([['', 'Skip'], ...Object.entries(COLUMNS)], Object.keys(p.map.columns).find(k => p.map.columns[k] === i) || '')))))), h('tbody', null, p.table.rows.slice(0, 4).map(r => h('tr', null, p.table.header.map((_, i) => h('td', null, r[i] || ''))))))),
@@ -288,10 +305,10 @@ function review(s) {
   const act = H.acct[p.acct], coming = plan.fresh.map(t => ({ ...t, batch: new Date().toISOString() })), then = !act.live || ledger || wrong ? null : p.says != null ? p.says : balances({ accts: [act], bals: H.bals.filter(b => b.acct === p.acct), txns: mineNow.concat(coming, backs).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)) }).on(p.acct, today());
   const bad = got.bad.length, show = p.all ? 1e6 : 100, sum = got.rows.reduce((n, r) => n + (r.pending || r.skip ? 0 : r.amt || 0), 0), off = p.check && p.check.off + sum - (p.sum == null ? p.sum = sum : p.sum);
   const why = r => (!has(r) ? r.look || 'The date or amount is missing.' : r.skip ? r.look || 'Left out.' : alike.has(r) ? `Looks like "${alike.get(r).desc}" on ${shortDate(alike.get(r).date)}, already here.` : r.look), on = r => !r.skip && has(r) && !alike.has(r);
-  return h('div', null, top, h('section', { class: 'panel stack' }, pickAcct.wrap, h('div', { class: 'figs' }, [[plan.fresh.length, 'new'], [plan.already, 'already here'], [odd.length, 'worth checking'], [late, 'older, left out'], [plan.pending, 'pending, skipped'], [bad + (p.missed || 0), 'not readable']].filter(([n], i) => n || !i).map(([n, w]) => h('div', { class: 'fig' }, h('b', null, n.toLocaleString('en-US')), h('span', { class: 'soft' }, w)))),
+  return h('div', null, top, h('section', { class: 'panel stack' }, pickAcct.wrap, covers(got), h('div', { class: 'figs' }, [[plan.fresh.length, 'new'], [plan.already, 'already here'], [odd.length, 'worth checking'], [late, 'older, left out'], [plan.pending, 'pending, skipped'], [bad + (p.missed || 0), 'not readable']].filter(([n], i) => n || !i).map(([n, w]) => h('div', { class: 'fig' }, h('b', null, n.toLocaleString('en-US')), h('span', { class: 'soft' }, w)))),
     wrong && h('p', { class: 'bad', role: 'alert' }, h('b', null, `This does not look like ${name}. `), doubt),
     better && h('div', { class: 'btns' }, btn(`Use ${better.name} instead`, () => { choose(p, better.id); redraw(); }, 'main')),
-    end && endsAt(end),
+    end && endsAt(w),
     p.signature === 'pic' && h('p', null, 'Claude read these. Compare them with the pictures before you add them.'),
     p.check && (off ? h('p', { class: 'bad' }, `These rows are ${usd(Math.abs(off))} away from the statement's own balances. One may be missing, repeated or misread.`) : h('p', null, `The rows add up to the statement's own balances, ${usd(p.check.open)} to ${usd(p.check.close)}.`)),
     gap && h('p', { class: gap.sure ? 'bad' : 'warn' }, `${gap.sure ? 'Some transactions are missing' : 'There may be days missing'} between ${fullDate(gap.from)}, the newest one already in ${name}, and ${fullDate(gap.to)}, where this begins. ${gap.sure ? 'The bank\'s running balance does not carry on from there.' : 'If the account was used in between, those are not here.'} You can add these now, then download again from ${shortDate(gap.from)}. Nothing is added twice.`),
@@ -307,7 +324,7 @@ function review(s) {
     plan.reworded.length > 0 && h('details', null, h('summary', null, `${plan.reworded.length} already here under another name`), h('p', { class: 'soft prose' }, 'Same day, same amount and same account, and either one name is the other cut short or the bank\'s running balance after both is the same. They are not added again.'), rows(plan.reworded.slice(0, 100).map(x => h('li', { class: 'row' }, h('span', { class: 'l' }, x.row.desc, h('span', { class: 'soft' }, `${fullDate(x.row.date)}, here as "${x.txn.desc}"`), h('span', { class: 'acts' }, linkBtn('Add it anyway', () => { x.row.keep = true; redraw(); }, { 'aria-label': `Add ${x.row.desc} anyway` }))), h('span', { class: 'r' }, money(x.row.amt)))))),
     plan.restore.length > 0 && field({ k: 'back', label: `Bring back ${plan.restore.length} you removed before`, type: 'check' }, p.back, el => { p.back = el.checked; redraw(); }).wrap,
     then !== null && h('p', null, `${name} will then show ${usd(then)}${owed ? ' owed' : ''}. `, linkBtn('The bank says something else', () => editor('What does the bank say?', [{ k: 'cents', label: owed ? 'Amount owed now' : 'Balance now', type: 'money', negative: true, required: true, help: HELP.acct.open, hint: 'Use Current or Posted, not Available.' }], { cents: then }, async v => { p.says = v.cents; redraw(); }, { save: 'Use this', intro: 'It is saved as today\'s balance when you add these.' }))),
-    h('div', { class: 'btns' }, s.many ? btn(wrong && p.sure !== p.acct ? `Yes, it is ${name}` : 'Done, back to all files', () => { if (wrong) p.sure = p.acct; back(); }, better ? null : 'main') : btn(nothing ? 'Nothing new to add' : `Add ${plan.fresh.length + backs.length} to ${name}`, wrong ? () => ask(`Add these to ${name} anyway?`, `${doubt} If this is the wrong account, its totals and balance will be off.`, `Yes, it is ${name}`, save, true) : save, better ? null : 'main', { disabled: nothing }), p.known && p.table && !p.edit && btn('Check the columns', () => { p.edit = true; redraw(); }), !s.many && p.file && (off || p.missed > 0 || odd.length > 0) && btn('Read it with Claude instead', async () => { try { view.pics = { acct: p.acct, pdf: true, files: await pdfParts(p.file, 1) }; view.imp = null; redraw(); } catch (e) { toast(e.message); } }))),
+    h('div', { class: 'btns' }, s.many ? btn(wrong && p.sure !== p.acct ? `Yes, it is ${name}` : s.home ? 'Done, back to today\'s update' : 'Done, back to all files', () => { if (wrong) p.sure = p.acct; back(); }, better ? null : 'main') : btn(nothing ? 'Nothing new to add' : `Add ${plan.fresh.length + backs.length} to ${name}`, wrong ? () => ask(`Add these to ${name} anyway?`, `${doubt} If this is the wrong account, its totals and balance will be off.`, `Yes, it is ${name}`, save, true) : save, better ? null : 'main', { disabled: nothing }), p.known && p.table && !p.edit && btn('Check the columns', () => { p.edit = true; redraw(); }), !s.many && p.file && (off || p.missed > 0 || odd.length > 0) && btn('Read it with Claude instead', async () => { try { view.pics = { acct: p.acct, pdf: true, files: await pdfParts(p.file, 1) }; view.imp = null; redraw(); } catch (e) { toast(e.message); } }))),
     matcher,
     p.seen && p.seen.length > 0 && h('section', { class: 'panel' }, h('details', { open: p.look !== false, ontoggle: e => { p.look = e.target.open; } }, h('summary', null, p.seen.length > 1 ? 'The pictures' : 'The picture'), h('ul', { class: 'thumbs big' }, p.seen.map((src, i) => h('li', null, h('img', { src, alt: `Picture ${i + 1}` })))))),
     odd.length > 0 && h('section', { class: 'panel' }, h('h2', null, 'Worth checking'), rows(odd.map(r => h('li', { class: 'row' }, h('span', { class: 'l' }, r.desc, h('span', { class: 'soft' }, `${r.date ? shortDate(r.date) + '. ' : ''}${why(r)}`), h('span', { class: 'acts' }, linkBtn('Fix', () => fix(r), { 'aria-label': `Fix ${r.desc}` }), has(r) && (on(r) ? linkBtn('Leave it out', () => { r.skip = true; redraw(); }, { 'aria-label': `Leave out ${r.desc}` }) : linkBtn('Add it anyway', () => { r.skip = false; r.keep = true; redraw(); }, { 'aria-label': `Add ${r.desc} anyway` })), r.look && on(r) && linkBtn('Looks right', () => { r.look = ''; redraw(); }, { 'aria-label': `${r.desc} looks right` }))), h('span', { class: 'r' }, r.amt == null ? 'No amount' : money(r.amt)))))),
