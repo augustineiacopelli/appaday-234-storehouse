@@ -96,7 +96,7 @@ These are the same steps the app shows under Settings, Setup steps. Do them in a
 
 **Only the recent ones.** Some banks hand over years of transactions every time. **How far back to go**, on the import page and under Settings, leaves out anything older than the last 30, 45, 60 or more days. Storehouse says how many were left out, and can bring them in just once. If you have not imported an account for longer than that, it goes back to where you left off, so no days are skipped.
 
-**Check before you add.** Choose any row to correct it or leave it out. Rows that are hard to read, or that look like something already in that account, are listed first under Worth checking. Pending charges wait until they post.
+**Check before you add.** Choose any row to correct it or leave it out. Rows that are hard to read, or that look like something already in that account, are listed first under Worth checking. Pending charges wait until they post. Fine print a bank adds above or below the transactions is listed apart. "Not readable" means a line that may have been a transaction.
 
 ### Sorting rules
 

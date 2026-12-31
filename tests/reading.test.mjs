@@ -132,4 +132,10 @@ await t('pictures dropped together are sorted by account, and joined only when t
   r = run([ans(who('', ''), [], [fig('Rainy day', 'savings', '900.00'), fig('Gold card', 'card', '12.00'), fig('Mystery', 'savings', '7.00')]), ans(who('', ''), [])]); eq(r.figures.map(f => [f.name, f.id, !!f.live, f.cents]), [['Rainy day', 's', false, 90000], ['Gold card', 'k', true, 1200], ['Mystery', '', false, 700]]); eq(r.empty, ['p2']);
   const q = P.picRequest('m', [{ type: 'image/jpeg', data: 'x' }]); eq(q.output_config.format.schema.required.slice().sort(), Object.keys(q.output_config.format.schema.properties).sort());
 });
+await t('fine print around the rows is set apart, and a damaged row still counts', () => {
+  const run = (...tail) => { const x = I.readBankText(['Activity for Prairie Savings', '', 'Total:,5.0', '', 'Date,Type,Description,Amount,Balance', '12/22/2026,Out,MOVED AWAY,-3.0,7.01', '12/08/2026,In,MOVED HERE,5.0,10.01', ...tail].join('\n'), '2026-12-30'), g = I.tableRows(x.table.rows, I.guessFormat(x.table, false, '2026-12-30')); return [g.rows.length, g.bad.length, g.notes.length]; };
+  eq(run('', '"For all accounts, the day a thing happened is shown. See your statement for the official record of it."', 'For all accounts, the day a thing happened is shown, so please see your statement.', 'Offers may be taxed as of 12/31/2026 and are up to the customer.', '"Balance includes cash and deposits."'), [2, 0, 4]);
+  eq(run('12/0,Out,A LONG NAME FOR A SHOP THAT WAS CUT OFF HERE'), [2, 1, 0], 'cut off'); eq(run('12/07/2026,Out,SHOP,,'), [2, 1, 0], 'no amount'); eq(run(',Out,SHOP,-4.00,'), [2, 1, 0], 'no date'); eq(run('12/07/2026 Out A SHOP WITH A VERY LONG NAME INDEED TODAY -4.00'), [2, 1, 0], 'joined up'); eq(run('COFFEE SHOP'), [2, 1, 0]);
+  eq(run('This line sits between two transactions and is not at the end of it.', '12/07/2026,In,LATER,1.0,5.01'), [3, 1, 0], 'in the middle');
+});
 done('reading');

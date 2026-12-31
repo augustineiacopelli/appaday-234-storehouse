@@ -168,12 +168,22 @@ export function byAccount(table) {
 }
 
 const NOT_POSTED = /pending|processing|authori[sz]|declined|failed|denied|cancell?ed|reverted/i, NOT_A_ROW = /^((beginning|ending|opening|closing|starting) balance|(grand )?totals?)\b/i;
-// fmt: { columns, sign, dateStyle, today }. today settles dates written with no year. Rows with no readable date or amount come back in bad, never dropped silently.
+// A bank's fine print above or below the transactions: a sentence from the first column on, in one piece or cut up at its
+// commas, with no cell that is a date or an amount. A line with both inside it may be a transaction that came out joined.
+function isFinePrint(r, isValue) {
+  const cells = r.map(text), said = cells.filter(Boolean), all = said.join(' '), words = s => s.split(/\s+/).filter(w => /[a-z]{2}/i.test(w)).length;
+  if (!cells[0] || cells.slice(0, said.length).some(x => !x) || said.some(isValue)) return false;
+  if (said.length > 1 && (/\d/.test(cells[0]) || words(cells[0]) < 2)) return false;
+  if (/\d[/.-]\d{1,2}[/.-]\d|\d{4}-\d\d/.test(all) && /\d[.,]\d\d(?!\d)/.test(all)) return false;
+  return words(all) >= 8 || words(all) >= 4 && /[.!]["')]?$/.test(all);
+}
+// fmt: { columns, sign, dateStyle, today }. today settles dates written with no year. Rows with no readable date or amount come back in bad, and a bank's fine print in notes, never dropped silently.
 export function tableRows(rows, fmt) {
   const c = fmt.columns, out = [], bad = [], comma = usesComma(rows), toCents = x => cents(x, comma), day = x => (fmt.today ? dayWithin(x, fmt.today, fmt.dateStyle) : parseDate(x, fmt.dateStyle));
   // Some banks write money out as a negative in its own column, and some do that to money in.
   const minus = k => { const v = c[k] == null ? [] : rows.map(r => toCents(r[c[k]])).filter(x => x); return v.filter(x => x < 0).length > v.length / 2; }, outIsNegative = minus('debit'), inIsNegative = minus('credit');
-  for (const r of rows) {
+  let first = -1, last = -1; const where = [];
+  for (const [i, r] of rows.entries()) {
     const at = k => (c[k] == null ? '' : text(r[c[k]])), date = day(c.date == null ? '' : r[c.date]);
     let amt = null;
     if (c.amount != null) { amt = toCents(r[c.amount]); if (amt !== null && c.way != null) amt = MONEY_IN.test(at('way')) ? Math.abs(amt) : -Math.abs(amt); else if (amt !== null && fmt.sign === 'flipped') amt = -amt; }
@@ -185,10 +195,13 @@ export function tableRows(rows, fmt) {
     if (made) { out.push({ date: made, desc, amt: amt || 0, pending: true }); continue; }
     if (!fmt.keep && NOT_A_ROW.test(desc) && (!date || amt === null)) continue;
     // A bank always says what a row was. A hand-kept spreadsheet may not, and its amount still counts.
-    if (!date || amt === null || !desc && !fmt.keep) { bad.push(r); continue; }
+    if (!date || amt === null || !desc && !fmt.keep) { bad.push(r); where.push(i); continue; }
+    if (first < 0) first = i; last = i;
     out.push({ date, desc: desc || 'No description', amt: amt || 0, check: at('check'), bal: c.bal == null ? null : toCents(at('bal')), cat: at('cat'), acct: at('acct'), note: at('note'), pending: NOT_POSTED.test(at('status')), ...(fmt.keep ? { row: r } : {}) });
   }
-  return { rows: inOrder(out), bad };
+  // Between two transactions, or with none at all, nothing is taken for fine print.
+  const fine = bad.map((r, i) => !fmt.keep && first >= 0 && (where[i] < first || where[i] > last) && isFinePrint(r, x => day(x) || toCents(x) !== null));
+  return { rows: inOrder(out), bad: bad.filter((_, i) => !fine[i]), notes: bad.filter((_, i) => fine[i]) };
 }
 
 // Oldest first, whichever way the bank listed them. A one-day file is settled by its running balance.
