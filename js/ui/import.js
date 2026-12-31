@@ -5,7 +5,7 @@ import { acctOptions } from './txn.js';
 import { BY_COPYING, beforeSending } from './notice.js';
 import { db, bal, view, today } from '../state.js';
 import { add } from '../data/db.js';
-import { accountFit, byAccount, columnsReady, endsEarly, gapBefore, guessDateStyle, guessFormat, guessSign, importFrom, planImport, readBankText, readTable, tableRows, txnKey } from '../core/import.js';
+import { accountFit, byAccount, columnsReady, endsEarly, gapBefore, guessDateStyle, guessFormat, guessSign, importFrom, pairAcct, planImport, readBankText, readTable, tableRows, txnKey } from '../core/import.js';
 import { readPages } from '../core/listing.js';
 import { scanRows } from '../core/scan.js';
 import { openWorkbook } from '../core/xlsx.js';
@@ -50,17 +50,19 @@ function fitsOf(p) {
   return p.fits;
 }
 // The account to start on: the only one the file agrees with, or the only one that has used this layout if nothing speaks
-// against it. Otherwise nobody guesses. A list, a PDF or a picture never picks one, because two cards can look the same.
+// against it. Otherwise nobody guesses. For a list, a PDF or a picture only the transactions count, because two cards can look the same.
 function likely(p) {
-  if (p.loose) return '';
+  if (p.loose) return (p.pair && p.pair.id) || '';
   const fits = fitsOf(p), yes = Object.keys(fits).filter(id => fits[id].fit === 'yes'), used = [...new Set(formats(p).map(f => f.acct))].filter(id => fits[id]);
   if (yes.length === 1) return yes[0];
   return used.length === 1 && fits[used[0]].fit !== 'no' && (!yes.length || yes.includes(used[0])) ? used[0] : '';
 }
 function choose(p, id) { p.acct = id; p.says = null; const x = layoutFor(p, id); p.fmt = x.fmt; if (p.edit || p.table && !p.known) { if (!p.edit) p.map.sign = guessSign(p.table.rows, p.map.columns, !!(db.h.acct[id] && db.h.acct[id].owed)); } else if (p.table) p.map = x.map; }
-const settleIn = (name, raw, acct) => {
+// acct: chosen by the person. guess: the account a picture names, used when its transactions do not say.
+const settleIn = (name, raw, acct, guess) => {
   const p = { bad: [], ...raw, name, acct: '' }; Object.assign(p, layoutFor(p, ''));
-  const to = acct || likely(p); p.asked = !to && formats(p).length > 0; p.acct = to; Object.assign(p, layoutFor(p, to));
+  if (p.loose) p.pair = pairAcct(p.rows || [], db.h.txns, db.h.accts.filter(a => !a.closed).map(a => a.id));
+  const to = acct || likely(p) || guess || ''; if (p.pair) p.maybe = p.pair.id || p.pair.maybe; p.asked = !to && formats(p).length > 0; p.acct = to; Object.assign(p, layoutFor(p, to));
   return p;
 };
 // files: [{ name, parts }]. One account's worth is reviewed right away. More become a list, each with its own account.
@@ -250,13 +252,18 @@ function sorted(s) {
     // A moment apart, so each file can be undone by itself later. One save, so Undo right now takes them all back.
     changes() { const t0 = Date.now(), keep = { bals: [], fmts: [] }; return [...all.keys()].filter(p => ready.includes(p)).flatMap((p, i) => changesFor(all.get(p), new Date(t0 + i).toISOString(), keep)); } };
 }
+// Why this account, or which one it may be instead.
+const pairing = (p, redraw) => [
+  p.pair && p.pair.id && p.pair.id === p.acct && h('p', { class: 'soft' }, `Matched to ${db.h.acct[p.acct].name} by ${plural(p.pair.n, 'transaction')} already there.`),
+  p.maybe && p.maybe !== p.acct && db.h.acct[p.maybe] && h('p', { class: p.acct ? 'warn' : '' }, p.pair ? `${plural(p.pair.n, 'transaction')} in it ${p.pair.n === 1 ? 'is' : 'are'} already in ${db.h.acct[p.maybe].name}. Is it that one? ` : `This may be ${db.h.acct[p.maybe].name}. `, linkBtn('Yes, it is', () => { choose(p, p.maybe); redraw(); }, { 'aria-label': `Yes, ${nameOf(p)} is ${db.h.acct[p.maybe].name}` }))
+];
 const tally = w => [[w.plan.fresh.length + w.backs.length, 'new'], [w.plan.already, 'already here'], [w.late, 'older, left out'], [w.odd.length, 'worth checking'], [w.plan.pending, 'pending, skipped'], [w.got.bad.length + (w.p.missed || 0), 'not readable']].filter(([n], i) => n || !i).map(([n, t]) => `${n.toLocaleString('en-US')} ${t}`).join(', ');
 // One file in the list. look opens it in full.
 function fileLine(all, p, { redraw, look, drop }) {
   const w = all.get(p), ready = isReady(p), got = ready ? gotOf(p) : null, doubt = w && w.wrong && p.sure !== p.acct;
   return h('li', { class: 'filed stack' }, h('h3', null, nameOf(p)), got && covers(got),
-    field({ k: 'acct', label: 'Which account is this?', type: 'select', help: HELP.imp.acct, options: acctOptions(p.acct, 'Choose an account'), props: { 'aria-label': `Account for ${nameOf(p)}` } }, p.acct, el => { choose(p, el.value); redraw(); }).wrap,
-    p.maybe && !p.acct && db.h.acct[p.maybe] && h('p', null, `This may be ${db.h.acct[p.maybe].name}. `, linkBtn('Yes, it is', () => { choose(p, p.maybe); redraw(); }, { 'aria-label': `Yes, ${nameOf(p)} is ${db.h.acct[p.maybe].name}` })),
+    field({ k: 'acct', label: 'Which account is this?', type: 'select', help: HELP.imp.acct, options: acctOptions(p.acct, 'Choose an account'), props: { 'aria-label': `Account for ${nameOf(p)}` } }, p.acct, el => { choose(p, el.value); p.maybe = ''; redraw(); }).wrap,
+    pairing(p, redraw),
     p.signature === 'pic' && h('p', { class: 'soft' }, 'Claude read this. Check the account, and look closer to compare the rows with the picture.'),
     !ready && h('p', { class: 'warn' }, 'Storehouse needs you to say what its columns hold.'), ready && !p.acct && p.asked && h('p', { class: 'warn' }, 'More than one account could use this layout, so say which one it is.'),
     doubt && h('p', { class: 'bad', role: 'alert' }, h('b', null, `This does not look like ${w.name}. `), w.doubt),
@@ -289,7 +296,7 @@ function basket(s) {
 function review(s) {
   const H = db.h, p = s.parts[s.at || 0], owed = isOwed(p), redraw = () => { p.memo = null; view.redraw(); };
   const back = () => { s.at = null; p.memo = null; if (s.home) { location.hash = s.home; return; } view.redraw(); scrollTo(0, 0); }, cancel = () => { view.imp = null; view.redraw(); };
-  const pickAcct = field({ k: 'acct', label: 'Which account is this?', type: 'select', help: HELP.imp.acct, options: acctOptions(p.acct, 'Choose an account') }, p.acct, el => { choose(p, el.value); redraw(); });
+  const pickAcct = field({ k: 'acct', label: 'Which account is this?', type: 'select', help: HELP.imp.acct, options: acctOptions(p.acct, 'Choose an account') }, p.acct, el => { choose(p, el.value); p.maybe = ''; redraw(); });
   const top = [crumbs('Import', '#/import'), head(`Reading ${nameOf(p)}`, s.many ? btn(s.home ? 'Back to today\'s update' : 'Back to all files', back, 'small') : btn('Cancel', cancel, 'small'))];
   const ready = isReady(p);
   const matcher = p.table && (!p.known || !ready || p.edit) && h('section', { class: 'panel' }, askedTitle(ready ? 'Check the columns' : 'Match the columns', HELP.imp.columns), h('p', { class: 'soft prose' }, 'Say what each column holds. Storehouse remembers this layout for next time.'),
@@ -297,7 +304,7 @@ function review(s) {
     h('div', { class: 'filters' }, field({ k: 'ds', label: 'Dates are written', type: 'select', help: HELP.imp.dates, options: { mdy: 'Month first (3/14)', dmy: 'Day first (14/3)' } }, p.map.dateStyle, el => { p.map.dateStyle = el.value; redraw(); }).wrap, p.map.columns.amount != null && field({ k: 'sg', label: 'Purchases are', type: 'select', help: HELP.imp.sign, options: { normal: 'Negative numbers', flipped: 'Positive numbers' } }, p.map.sign, el => { p.map.sign = el.value; redraw(); }).wrap));
   if (!ready) return h('div', null, top, h('section', { class: 'panel' }, pickAcct.wrap), matcher, h('p', { class: 'soft', style: 'padding:0 16px' }, 'A date, a description and an amount are the least it needs.'));
   const got = gotOf(p);
-  if (!p.acct) return h('div', null, top, h('section', { class: 'panel' }, pickAcct.wrap, h('p', { class: 'gap' }, `${got.rows.length} transactions found.${p.asked ? ' More than one account could use this layout, so say which one it is.' : ''}`)), matcher);
+  if (!p.acct) return h('div', null, top, h('section', { class: 'panel' }, pickAcct.wrap, pairing(p, redraw), h('p', { class: 'gap' }, `${got.rows.length} transactions found.${p.asked ? ' More than one account could use this layout, so say which one it is.' : ''}`)), matcher);
   const w = s.many ? weighAll(s).get(p) : weigh(p), { name, plan, reach, usual, gapsNow, late, newest, missed, fillers, mended, couldBe, sorted, backs, alike, odd, better, wrong, doubt, gap, end, ledger, flow, mineNow, nothing } = w;
   const fix = r => editor('Fix this row', [{ k: 'date', label: 'Date', type: 'date', required: true }, { k: 'desc', label: 'Description', required: true }, { k: 'amt', label: 'Amount', type: 'money', required: true }, { k: 'way', label: 'Which way did it go?', type: 'select', options: { out: 'Money out', in: 'Money in' } }], { ...r, amt: r.amt == null ? null : Math.abs(r.amt), way: r.amt > 0 ? 'in' : 'out' }, async v => {
     if (!r.was && has(r)) r.was = { date: r.date, desc: r.desc, amt: r.amt };
@@ -307,7 +314,7 @@ function review(s) {
   const act = H.acct[p.acct], coming = plan.fresh.map(t => ({ ...t, batch: new Date().toISOString() })), then = !act.live || ledger || wrong ? null : p.says != null ? p.says : balances({ accts: [act], bals: H.bals.filter(b => b.acct === p.acct), txns: mineNow.concat(coming, backs).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)) }).on(p.acct, today());
   const bad = got.bad.length, show = p.all ? 1e6 : 100, sum = got.rows.reduce((n, r) => n + (r.pending || r.skip ? 0 : r.amt || 0), 0), off = p.check && p.check.off + sum - (p.sum == null ? p.sum = sum : p.sum);
   const why = r => (!has(r) ? r.look || 'The date or amount is missing.' : r.skip ? r.look || 'Left out.' : alike.has(r) ? `Looks like "${alike.get(r).desc}" on ${shortDate(alike.get(r).date)}, already here.` : r.look), on = r => !r.skip && has(r) && !alike.has(r);
-  return h('div', null, top, h('section', { class: 'panel stack' }, pickAcct.wrap, covers(got), h('div', { class: 'figs' }, [[plan.fresh.length, 'new'], [plan.already, 'already here'], [odd.length, 'worth checking'], [late, 'older, left out'], [plan.pending, 'pending, skipped'], [bad + (p.missed || 0), 'not readable']].filter(([n], i) => n || !i).map(([n, w]) => h('div', { class: 'fig' }, h('b', null, n.toLocaleString('en-US')), h('span', { class: 'soft' }, w)))),
+  return h('div', null, top, h('section', { class: 'panel stack' }, pickAcct.wrap, pairing(p, redraw), covers(got), h('div', { class: 'figs' }, [[plan.fresh.length, 'new'], [plan.already, 'already here'], [odd.length, 'worth checking'], [late, 'older, left out'], [plan.pending, 'pending, skipped'], [bad + (p.missed || 0), 'not readable']].filter(([n], i) => n || !i).map(([n, w]) => h('div', { class: 'fig' }, h('b', null, n.toLocaleString('en-US')), h('span', { class: 'soft' }, w)))),
     wrong && h('p', { class: 'bad', role: 'alert' }, h('b', null, `This does not look like ${name}. `), doubt),
     better && h('div', { class: 'btns' }, btn(`Use ${better.name} instead`, () => { choose(p, better.id); redraw(); }, 'main')),
     end && endsAt(w),

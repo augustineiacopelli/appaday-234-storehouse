@@ -52,7 +52,7 @@ async function send() {
   // Those chosen from one account's row belong to it. The rest find their own.
   [...new Set(reads.map(r => r.p.acct))].forEach(acct => {
     const some = reads.filter(r => r.p.acct === acct), got = sortPictures(some, db.h.accts, today(), acct);
-    got.lists.forEach(l => { if (l.read.rows.length) s.parts.push(Object.assign(files.place(l.name, { signature: 'pic', loose: true, bad: [], ...l.read, seen: l.at.map(i => some[i].p.thumb) }, l.acct), { maybe: l.maybe, aka: l.aka })); else s.notes.push(`Nothing could be read from ${l.name}.`); });
+    got.lists.forEach(l => { if (l.read.rows.length) { const p = files.place(l.name, { signature: 'pic', loose: true, bad: [], ...l.read, seen: l.at.map(i => some[i].p.thumb) }, acct, l.acct); p.aka = l.aka; if (!p.maybe) p.maybe = l.maybe; s.parts.push(p); } else s.notes.push(`Nothing could be read from ${l.name}.`); });
     got.empty.forEach(n => s.notes.push(`No transactions or balances were found in ${n}.`));
     got.figures.forEach(f => {
       if (f.live) s.notes.push(`${db.h.acct[f.id].name} follows its transactions, so the balance in ${f.from} was not used. A picture or file of its transactions updates it.`);

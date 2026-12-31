@@ -250,6 +250,27 @@ export function accountFit(rows, txns, bals = []) {
   return { fit, same, of };
 }
 
+// Which account a picture, a PDF or a pasted list belongs to, going by the transactions it shares with one: { id, n } when
+// that is clear, { maybe, n } when only one matches, or null. The day may be a few off, because a screen can show when a
+// purchase was made and a file when it posted, but then the names must share a word. Two cards that look alike differ here.
+export function pairAcct(rows, txns, open) {
+  const mine = rows.filter(r => !r.pending && !r.skip && r.date && r.amt), amounts = new Set(mine.map(r => r.amt)), have = {}, span = {}, words = s => String(s).toLowerCase().split(/[^a-z0-9]+/).filter(w => w.length > 2 && /[a-z]/.test(w));
+  txns.forEach(t => {
+    if (t.del || !open.includes(t.acct)) return;
+    const s = span[t.acct] || (span[t.acct] = [t.date, t.date]); if (t.date < s[0]) s[0] = t.date; if (t.date > s[1]) s[1] = t.date;
+    if (amounts.has(t.amt)) (have[t.acct] = have[t.acct] || []).push(t);
+  });
+  const found = Object.keys(have).map(id => {
+    const used = new Set(), left = [], take = (r, ok) => { const t = have[id].find(x => x.amt === r.amt && !used.has(x) && ok(x)); if (t) used.add(t); return !!t; };
+    // Same day first, so a near one is not used up by a row that has a better match.
+    mine.forEach(r => { if (!take(r, t => t.date === r.date)) left.push(r); });
+    left.forEach(r => { const w = words(r.desc); take(r, t => Math.abs(dayNum(t.date) - dayNum(r.date)) <= 4 && words(t.raw || t.desc).some(x => w.includes(x))); });
+    return { id, n: used.size, of: mine.filter(r => r.date >= span[id][0] && r.date <= span[id][1]).length };
+  }).filter(x => x.n).sort((a, b) => b.n - a.n), [best, next] = found;
+  if (!best || next && next.n * 2 > best.n) return null;
+  return best.n > 1 && best.n >= best.of * 0.3 ? { id: best.id, n: best.n } : { maybe: best.id, n: best.n };
+}
+
 // The first day an import takes rows from, or '' for all of them. days is the household's limit, counted back from today.
 // When the last import into this account is older than that, it reaches back to it, so a month away skips nothing.
 // What came from a spreadsheet or was typed says nothing about where a download left off.

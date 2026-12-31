@@ -138,4 +138,11 @@ await t('fine print around the rows is set apart, and a damaged row still counts
   eq(run('12/0,Out,A LONG NAME FOR A SHOP THAT WAS CUT OFF HERE'), [2, 1, 0], 'cut off'); eq(run('12/07/2026,Out,SHOP,,'), [2, 1, 0], 'no amount'); eq(run(',Out,SHOP,-4.00,'), [2, 1, 0], 'no date'); eq(run('12/07/2026 Out A SHOP WITH A VERY LONG NAME INDEED TODAY -4.00'), [2, 1, 0], 'joined up'); eq(run('COFFEE SHOP'), [2, 1, 0]);
   eq(run('This line sits between two transactions and is not at the end of it.', '12/07/2026,In,LATER,1.0,5.01'), [3, 1, 0], 'in the middle');
 });
+await t('a picture is paired with an account by the transactions they share', () => {
+  const r = (date, desc, amt, more) => ({ date, desc, amt, ...more }), x = (acct, date, desc, amt) => ({ acct, date, desc, amt }), open = ['one', 'two'];
+  const has = [x('one', '2026-12-10', 'RIDE TRIP HELP', -1300), x('one', '2026-12-12', 'GREEN MARKET', -4210), x('one', '2026-12-15', 'BOOK NOOK', -900), x('two', '2026-12-10', 'STREAM CO', -1599), x('two', '2026-12-12', 'FUEL STOP', -3000), x('gone', '2026-12-12', 'FUEL STOP', -3000)];
+  eq(I.pairAcct([r('2026-12-20', 'NEW', -100), r('2026-12-11', 'Green Market', -4210), r('2026-12-10', 'Ride', -1300)], has, open), { id: 'one', n: 2 }); eq(I.pairAcct([r('2026-12-12', 'Fuel', -3000), r('2026-12-20', 'NEW', -100)], has, open), { maybe: 'two', n: 1 });
+  eq(I.pairAcct([r('2026-12-20', 'NEW', -100)], has, open), null); eq(I.pairAcct([r('2026-12-12', 'Fuel', -3000), r('2026-12-15', 'Book', -900)], has, open), null, 'one each'); eq(I.pairAcct([r('2026-12-14', 'SOMETHING ELSE', -4210)], has, open), null, 'near day, other name');
+  eq(I.pairAcct([r('2026-12-12', 'Green', -4210, { pending: true })], has, open), null); eq(I.pairAcct([r('2026-12-12', 'A', -4210), r('2026-12-12', 'A', -4210)], has, open), { maybe: 'one', n: 1 }, 'each counts once');
+});
 done('reading');
