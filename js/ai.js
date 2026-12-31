@@ -4,6 +4,9 @@ import { scanRequest, scanTry } from './core/scan.js';
 
 export const hasKey = () => !!(window.AppKeys && window.AppKeys.has());
 
+// Opens the key sheet when there is no key yet.
+export const askKey = async () => (window.AppKeys ? !!(await window.AppKeys.get()) : false);
+
 async function send(body, key) {
   let r;
   try { r = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' }, body: JSON.stringify(body) }); }

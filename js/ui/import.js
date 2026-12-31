@@ -256,6 +256,8 @@ function fileLine(all, p, { redraw, look, drop }) {
   const w = all.get(p), ready = isReady(p), got = ready ? gotOf(p) : null, doubt = w && w.wrong && p.sure !== p.acct;
   return h('li', { class: 'filed stack' }, h('h3', null, nameOf(p)), got && covers(got),
     field({ k: 'acct', label: 'Which account is this?', type: 'select', help: HELP.imp.acct, options: acctOptions(p.acct, 'Choose an account'), props: { 'aria-label': `Account for ${nameOf(p)}` } }, p.acct, el => { choose(p, el.value); redraw(); }).wrap,
+    p.maybe && !p.acct && db.h.acct[p.maybe] && h('p', null, `This may be ${db.h.acct[p.maybe].name}. `, linkBtn('Yes, it is', () => { choose(p, p.maybe); redraw(); }, { 'aria-label': `Yes, ${nameOf(p)} is ${db.h.acct[p.maybe].name}` })),
+    p.signature === 'pic' && h('p', { class: 'soft' }, 'Claude read this. Check the account, and look closer to compare the rows with the picture.'),
     !ready && h('p', { class: 'warn' }, 'Storehouse needs you to say what its columns hold.'), ready && !p.acct && p.asked && h('p', { class: 'warn' }, 'More than one account could use this layout, so say which one it is.'),
     doubt && h('p', { class: 'bad', role: 'alert' }, h('b', null, `This does not look like ${w.name}. `), w.doubt),
     doubt && h('div', { class: 'btns' }, w.better && btn(`Use ${w.better.name} instead`, () => { choose(p, w.better.id); redraw(); }, 'main'), btn(`Yes, it is ${w.name}`, () => { p.sure = p.acct; redraw(); })),
@@ -266,7 +268,7 @@ function fileLine(all, p, { redraw, look, drop }) {
     h('div', { class: 'acts' }, linkBtn(ready ? 'Look closer' : 'Match the columns', look, { 'aria-label': `${ready ? 'Look closer at' : 'Match the columns of'} ${nameOf(p)}` }), linkBtn('Leave this file out', drop, { 'aria-label': `Leave out ${nameOf(p)}` })));
 }
 // The daily update reads and adds files with the same pieces.
-export const daily = { read: async (files, acct) => { const { read, missed } = await readSome(files); return { missed, parts: read.flatMap(f => f.parts.map(x => settleIn(f.name, x, acct))) }; }, sorted, fileLine, tally, nameOf, calm: (w, p) => !!w && !!p.known && !w.wrong && !w.end && !w.gap, openFiles, ACCEPT };
+export const daily = { read: async (files, acct) => { const { read, missed } = await readSome(files); return { missed, parts: read.flatMap(f => f.parts.map(x => settleIn(f.name, x, acct))) }; }, isPicture, place: settleIn, sorted, fileLine, tally, nameOf, calm: (w, p) => !!w && !!p.known && !w.wrong && !w.end && !w.gap, openFiles, ACCEPT };
 function basket(s) {
   const H = db.h, redraw = () => view.redraw(), { all, ready, held, count, left, changes } = sorted(s), into = new Set(ready.map(p => p.acct)).size;
   const save = async () => {

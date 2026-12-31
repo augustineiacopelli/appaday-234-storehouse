@@ -134,7 +134,9 @@ The first time you unlock Storehouse each day, one list shows every open account
 
 **Done for today** saves it all at once. Anything left empty is skipped, and the list stays away until tomorrow, for everyone who shares the household. **Not now** only closes it: it comes back the next time you unlock, and Home has a button for it. Nothing is saved until you choose Done.
 
-Leave an account out by editing it and unticking **Ask for it in the daily update**. Turn the whole thing off under Settings.
+**Screenshots work here too.** Drop, choose or paste them. The list says what is sent and waits for **Send and read**, unless you tick the box to stop asking on that device. Claude reads them with your own key. Transactions go to an account for you to check, and a balance goes in that account's box. Storehouse remembers which account a screen belongs to by the names printed on it, never by its digits, and asks when it is not sure.
+
+**Arrange or hide** changes the order of the accounts and how often each one is asked for: every day, once a week, every two weeks, once a month, every three months, or never. The time counts from the account's last update, and **Skip this time** waits for the next one. Turn the whole thing off under Settings.
 
 ### Days you skip
 

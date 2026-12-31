@@ -1,4 +1,4 @@
-import { dailyDue, dailyList } from '../js/core/daily.js';
+import { comesUp, dailyDue, dailyList } from '../js/core/daily.js';
 import { t, done, eq, ok } from './lib.mjs';
 import * as D from '../js/core/dates.js';
 import * as M from '../js/core/money.js';
@@ -335,9 +335,14 @@ await t('words stay readable in every color, light and dark', () => {
 });
 await t('the daily update lists open accounts, and is due until it is done', () => {
   const at = '2026-12-30T15:00:00.000Z', base = [{ id: 'set', t: 'set', timezone: 'America/Chicago' }, { id: 'a', t: 'acct', name: 'Bank', live: true, order: 0 }, { id: 'b', t: 'acct', name: 'Jar', order: 1 }, { id: 'c', t: 'acct', name: 'House', quiet: true, order: 2 }, { id: 'd', t: 'acct', name: 'Gone', closed: '2026-01-01', order: 3 }, { id: 'x', t: 'txn', acct: 'a', date: '2026-12-27', amt: -5, batch: '2026-12-28T15:00:00.000Z' }, { id: 'y', t: 'bal', acct: 'b', date: '2026-12-20', cents: 500 }];
-  const run = (...more) => { const h = household([...base, ...more]), b = balances(h); return [dailyList(h, b, '2026-12-30').map(x => [x.acct.id, x.file, x.done, x.through, x.last]), dailyDue(h, b, '2026-12-30')]; };
-  eq(run(), [[['a', true, false, '2026-12-27', ''], ['b', false, false, '', '2026-12-20']], true]);
-  eq(run({ id: 'z', t: 'txn', acct: 'a', date: '2026-12-29', amt: -5, batch: at }, { id: 'w', t: 'bal', acct: 'b', date: '2026-12-30', cents: 700 }), [[['a', true, true, '2026-12-29', ''], ['b', false, true, '', '2026-12-30']], false]);
+  const run = (...more) => { const h = household([...base, ...more]), b = balances(h); return [dailyList(h, b, '2026-12-30').filter(x => x.due).map(x => [x.acct.id, x.file, x.done, x.through, x.last]), dailyDue(h, b, '2026-12-30')]; };
+  eq(run(), [[['a', true, false, '2026-12-27', '2026-12-28'], ['b', false, false, '', '2026-12-20']], true]);
+  eq(run({ id: 'z', t: 'txn', acct: 'a', date: '2026-12-29', amt: -5, batch: at }, { id: 'w', t: 'bal', acct: 'b', date: '2026-12-30', cents: 700 }), [[['a', true, true, '2026-12-29', '2026-12-30'], ['b', false, true, '', '2026-12-30']], false]);
   eq(run({ ...base[0], dailyDone: '2026-12-30' })[1], false); eq(run({ ...base[0], dailyDone: '2026-12-29' })[1], true); eq(run({ ...base[0], daily: false })[1], false);
+});
+await t('an account comes up as often as it is set to, in the household\'s own order', () => {
+  eq([comesUp('week', '2026-12-28'), comesUp('two', '2026-12-28'), comesUp('month', '2026-01-31'), comesUp('quarter', '2026-11-30'), comesUp('month', '2026-12-15')], ['2027-01-04', '2027-01-11', '2026-02-28', '2027-02-28', '2027-01-15']);
+  const at = (every, last, asked, today) => { const h = household([{ id: 'set', t: 'set', dailyOrder: ['z', 'b'] }, { id: 'a', t: 'acct', name: 'A', live: true, order: 0 }, { id: 'b', t: 'acct', name: 'B', every, asked, order: 1 }, { id: 'z', t: 'acct', name: 'Z', every: 'never', order: 2 }, { id: 'y', t: 'bal', acct: 'b', date: last, cents: 1 }]); return dailyList(h, balances(h), today).map(x => x.acct.id + (x.due ? '+' : '-')).join(' '); };
+  eq(at('week', '2026-12-20', undefined, '2026-12-26'), 'z- b- a+'); eq(at('week', '2026-12-20', undefined, '2026-12-27'), 'z- b+ a+'); eq(at('month', '2026-11-01', '2026-12-20', '2026-12-30'), 'z- b- a+', 'skipped this time'); eq(at('month', '2026-11-01', null, '2026-12-30'), 'z- b+ a+');
 });
 done('core');

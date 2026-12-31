@@ -9,6 +9,7 @@ import { addDays, fullDate, shortDate } from '../core/dates.js';
 import { canRate, rateText } from '../core/rates.js';
 import { milestoneDate, netSeries } from '../core/balances.js';
 import { holes } from '../core/holes.js';
+import { EVERY, rhythm } from '../core/daily.js';
 
 const pct = x => (x === null ? '' : `${Math.abs(x * 100).toFixed(1)}%`);
 // "Up $120 (1.4%)". For something owed, going up is said the same way; the word owed is beside it.
@@ -57,15 +58,15 @@ function headings(H) {
 }
 const whichRate = v => (v.owed ? 'The APR on the statement. For a card, the one for purchases.' : ['investment', 'retirement', 'health', 'other'].includes(v.kind) ? 'Only if it pays a set rate. Leave it empty if it moves with the market.' : 'The APY your bank shows. Type 0 if it pays nothing.');
 export function editAcct(a) {
-  const H = db.h, d = today(), base = a ? { ...a, counts: !a.skip, daily: !a.quiet } : { kind: 'checking', ...kindDefaults('checking'), counts: true, daily: true, date: '' };
+  const H = db.h, d = today(), base = a ? { ...a, counts: !a.skip, every: rhythm(a) } : { kind: 'checking', ...kindDefaults('checking'), counts: true, every: 'day', date: '' };
   const fields = [{ k: 'name', label: 'Name', required: true, help: HELP.acct.name, props: { placeholder: 'Family checking' }, hint: 'Leave out account numbers.' }, { k: 'kind', label: 'Type', type: 'select', options: KINDS, help: HELP.acct.kind },
     H.people.length > 0 && { k: 'person', label: 'Whose is it?', type: 'select', options: [['', 'Shared'], ...H.people.map(p => [p.id, p.name])], help: HELP.acct.person },
     !a && { k: 'open', label: 'Balance now', type: 'money', help: HELP.acct.open, negative: true, hint: whichBalance }, !a && { k: 'date', label: 'As of', type: 'date', help: HELP.acct.date, props: { max: d }, hint: whichDay },
-    { k: 'owed', label: 'This is money we owe', type: 'check', help: HELP.acct.owed }, { k: 'live', label: 'Update it from imported transactions', type: 'check', help: HELP.acct.live, hint: 'For accounts whose bank files you import. Others are typed on one quick screen.' }, { k: 'quick', label: 'Count it as quick cash', type: 'check', help: HELP.acct.quick }, { k: 'counts', label: 'Count it toward net worth', type: 'check', help: HELP.acct.counts }, { k: 'daily', label: 'Ask for it in the daily update', type: 'check', help: HELP.acct.daily },
+    { k: 'owed', label: 'This is money we owe', type: 'check', help: HELP.acct.owed }, { k: 'live', label: 'Update it from imported transactions', type: 'check', help: HELP.acct.live, hint: 'For accounts whose bank files you import. Others are typed on one quick screen.' }, { k: 'quick', label: 'Count it as quick cash', type: 'check', help: HELP.acct.quick }, { k: 'counts', label: 'Count it toward net worth', type: 'check', help: HELP.acct.counts }, { k: 'every', label: 'In the daily update', type: 'select', options: EVERY, help: HELP.acct.daily },
     { k: 'rate', label: 'Interest rate or APY (% a year)', type: 'percent', max: 400, help: HELP.acct.rate, hint: whichRate, show: canRate }, { k: 'full', label: 'We pay this card off every month', type: 'check', help: HELP.acct.full, show: v => v.owed && v.kind === 'card' }, { k: 'payment', label: 'Monthly payment', type: 'money', help: HELP.acct.payment, show: v => v.owed }, { k: 'limit', label: 'Credit limit', type: 'money', help: HELP.acct.limit, show: v => v.owed && v.kind === 'card' },
     { k: 'group', label: 'Heading to list it under', type: 'select', options: headings(H), help: HELP.acct.group }, { k: 'heading', label: 'New heading', help: HELP.acct.heading, props: { placeholder: 'Kids' }, show: v => v.group === NEW_HEADING }].filter(Boolean);
   const box = editor(a ? 'Edit account' : 'Add an account', fields, base, async v => {
-    const { open, date, counts, daily, heading, ...set } = v; set.skip = !counts; set.quiet = !daily;
+    const { open, date, counts, heading, ...set } = v; set.skip = !counts; set.quiet = false;
     if (set.group === NEW_HEADING) {
       if (!heading) return 'Type the new heading, or pick one from the list.';
       // The same words in other capitals are the same heading.

@@ -34,7 +34,7 @@ export function settings() {
     panel('Set up', '', rows(link('#/people', 'People', db.h.people.map(p => p.name).join(', ') || 'Nobody added yet'), link('#/categories', 'Categories', `${db.h.cats.length} in ${db.h.groups.length} groups`), link('#/sharing', 'Sharing', sync.text), link('#/email', 'Morning email', S.worker && S.worker.url ? 'Connected' : 'Not set up'), link('#/backup', 'Backup and export', 'Save everything to a file, or bring it back'), link('#/setup', 'Setup steps', 'See what is done and what is left'))),
     lookPanel(),
     h('section', { class: 'panel stack' }, h('h2', null, 'Your household'), fields),
-    h('section', { class: 'panel' }, h('h2', null, 'Claude key'), h('p', { class: 'soft prose' }, 'Only the AI summary uses it. The key stays in this browser\'s key ring, shared by AppADay apps, and is not part of your household\'s data.'), keys),
+    h('section', { class: 'panel' }, h('h2', null, 'Claude key'), h('p', { class: 'soft prose' }, 'Only the AI summary uses it. The key stays in this browser\'s key ring, shared by AppADay apps, and is not part of your household\'s data.'), keys, db.secret('sendPics') && h('p', null, 'Pictures dropped on the daily update are sent to Claude without asking. ', linkBtn('Ask me each time', () => { db.setSecret('sendPics', null); toast('It will ask first'); view.redraw(); }))),
     !isSample() && panel('This device', 'Locking closes the household until the passphrase is typed again.', h('div', { class: 'btns' }, btn('Lock now', () => location.reload()), btn('Delete everything here', wipe, 'danger'))));
 }
 function wipe() {

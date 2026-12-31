@@ -1,4 +1,5 @@
 // Lists, PDF statements and pictures. Every row is invented.
+import * as P from '../js/core/pics.js';
 import * as I from '../js/core/import.js';
 import { readListing, readPages, readStatement } from '../js/core/listing.js';
 import { scanRequest, scanRows, scanTry, stitch } from '../js/core/scan.js';
@@ -121,5 +122,14 @@ await t('a file for the wrong dates is noticed in every kind of file', () => {
   const now = '2026-12-30', kinds = { csv: 'Date,Description,Amount\n12/28/2025,OLD SHOP,-8.00\n12/27/2025,OLDER SHOP,-9.00', tsv: 'Date\tDescription\tAmount\n12/28/2025\tOLD SHOP\t-8.00\n12/27/2025\tOLDER SHOP\t-9.00', ofx: '<OFX><STMTRS><ACCTID>0000<STMTTRN><DTPOSTED>20251228<TRNAMT>-8.00<NAME>OLD SHOP</STMTTRN></STMTRS></OFX>',
     qif: '!Type:Bank\nD12/28/2025\nT-8.00\nPOLD SHOP\n^\n', list: 'OLD SHOP\nDec 28, 2025\n$8.00\nOLDER SHOP\nDec 27, 2025\n$9.00' };
   for (const k in kinds) { const x = I.readBankText(kinds[k], now), rows = x.kind === 'table' ? I.tableRows(x.table.rows, I.guessFormat(x.table, false, now)).rows : x.statements[0].rows; eq(I.endsEarly(rows, now, '2026-12-26'), '2025-12-28', k); }
+});
+await t('pictures dropped together are sorted by account, and joined only when they surely match', () => {
+  const now = '2026-12-30', who = (name, ending) => ({ bank: 'Prairie Bank', name, ending, type: 'card' }), row = (d, name, amount) => ({ picture: 1, date: d, name, detail: '', amount, way: 'out', status: 'posted', clear: true }), ans = (w, rows, accounts = []) => ({ who: w, rows, card: true, opening: '', closing: '', closed: '', accounts });
+  const fig = (name, type, amount) => ({ picture: 1, bank: 'Prairie Bank', name, ending: '', type, figures: [{ label: 'Current balance', amount, minus: false }], asof: '', newest: '', clear: true });
+  const accts = [{ id: 'k', name: 'Big card', owed: true, live: true, aka: ['prairie bank gold card'] }, { id: 's', name: 'Rainy day', kind: 'savings', live: false }], a = row('December 20, 2026', 'SHOP', '5.00'), b = row('December 19, 2026', 'CAFE', '4.00'), run = (reads, acct) => P.sortPictures(reads.map((x, i) => ({ name: 'p' + (i + 1), answers: [x] })), accts, now, acct);
+  let r = run([ans(who('Gold card', '1111'), [a, b]), ans(who('Gold card', '1111'), [b])]); eq(r.lists.map(l => [l.name, l.acct, l.read.rows.length]), [['p1, p2', 'k', 2]]); ok(!JSON.stringify(r).includes('1111'));
+  r = run([ans(who('Gold card', '1111'), [a]), ans(who('Gold card', '0002'), [b])]); eq(r.lists.length, 2); r = run([ans(who('Other card', ''), [a]), ans(who('Other card', ''), [b])]); eq(r.lists.map(l => l.acct), ['', '']); r = run([ans(who('', ''), [a]), ans(who('', ''), [b])], 'k'); eq(r.lists.map(l => [l.acct, l.read.rows.length]), [['k', 2]]);
+  r = run([ans(who('', ''), [], [fig('Rainy day', 'savings', '900.00'), fig('Gold card', 'card', '12.00'), fig('Mystery', 'savings', '7.00')]), ans(who('', ''), [])]); eq(r.figures.map(f => [f.name, f.id, !!f.live, f.cents]), [['Rainy day', 's', false, 90000], ['Gold card', 'k', true, 1200], ['Mystery', '', false, 700]]); eq(r.empty, ['p2']);
+  const q = P.picRequest('m', [{ type: 'image/jpeg', data: 'x' }]); eq(q.output_config.format.schema.required.slice().sort(), Object.keys(q.output_config.format.schema.properties).sort());
 });
 done('reading');

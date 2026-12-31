@@ -275,7 +275,8 @@ dialog .dhead h2 { flex: 1; }
 .dropbox .btn { margin-top: 10px; }
 body.drop .dropbox { border-color: var(--bar); background: var(--pick); }
 .daily input.money { width: 140px; }
-.daily section h3 { margin-top: 18px; }
+.daily section { margin-top: 18px; }
+.thumbs.small img { width: 90px; height: 120px; }
 .daily .last { position: sticky; bottom: 0; background: var(--card); border-top: 1px solid var(--line); padding: 10px 0 calc(12px + env(safe-area-inset-bottom)); margin-top: 14px; }
 .daily .last .btns { margin-top: 0; }
 .daily .last .error { margin-bottom: 8px; }
