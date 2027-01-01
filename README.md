@@ -212,7 +212,7 @@ A small script in your own Google account sends the report each morning, even if
 
 **Backups kept:** the last 30 days, the last one of each month for a year, and the last one of every year.
 
-**When Storehouse updates the script,** copy it again, paste it over the old one, then choose Deploy, Manage deployments, Edit, New version. The link stays the same.
+**When Storehouse updates the script,** copy it again under **Settings, Morning email, Update the script**, paste it over the old one, then choose Deploy, Manage deployments, Edit, New version. The link stays the same.
 
 **Task Manager (optional).** Two more script properties, `TASKS_URL` and `TASKS_PASS`, send Claude's suggested actions to an AppADay Task Manager list. It skips advice that is already there in other words. It adds nothing during the trial.
 
