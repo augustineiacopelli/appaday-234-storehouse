@@ -7,7 +7,7 @@ core.household = (function () {
 // Turns the flat list of records into the household the rest of core reads. One record list, one shape.
 const TYPES = { txn: 'txns', acct: 'accts', bal: 'bals', cat: 'cats', group: 'groups', plan: 'plans', rule: 'rules', flag: 'flags',
   person: 'people', bill: 'bills', goal: 'goals', pay: 'pays', hist: 'hists', note: 'notes', fmt: 'fmts', sub: 'subs' };
-const DEFAULTS = { household: 'My household', timezone: 'America/Chicago', fullMonth: true, tolerance: 10000, bigCredit: 50000, milestones: [], lockMinutes: 15, importDays: 0, daily: true,
+const DEFAULTS = { household: 'My household', timezone: 'America/Chicago', fullMonth: true, tolerance: 10000, bigCredit: 50000, milestones: [], lockMinutes: 15, importDays: 0, daily: true, closures: true,
   email: { on: false, trial: true, hour: 6, to: [], summaryOnly: false, ai: true, recaps: true } };
 
 const byOrder = (a, b) => (a.order || 0) - (b.order || 0) || String(a.name || '').localeCompare(String(b.name || ''));

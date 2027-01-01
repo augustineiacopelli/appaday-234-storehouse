@@ -138,6 +138,8 @@ The first time you unlock Storehouse each day, one list shows every open account
 
 **Arrange or hide** changes the order of the accounts and how often each one is asked for: every day, once a week, every two weeks, once a month, every three months, or never. The time counts from the account's last update, and **Skip this time** waits for the next one. Turn the whole thing off under Settings.
 
+**Weekends and holidays.** An account is asked for only when its bank or market was open on the day of its last update or any day since, up to yesterday. So Friday's activity is asked for on Saturday, and once you have it, that account rests until Tuesday. One you missed keeps asking. Checking and savings follow the Federal Reserve's holidays. Investments and retirement follow the New York Stock Exchange's. A health account rests only when both are closed. Cards, loans, cash and everything else are asked for as usual. These are US calendars: to turn this off, use Settings.
+
 ### Days you skip
 
 Nothing has to be done every day. Download from the last day you imported, or earlier: repeats are skipped. If a download begins after the newest transaction already in that account, Storehouse says which days may be missing, and is certain when the bank's file has a running balance. Once the newest transaction is five days old, Home and the email say that later spending is not counted yet. A balance you type stands until you enter a newer one.

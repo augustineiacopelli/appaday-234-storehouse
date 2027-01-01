@@ -1,6 +1,8 @@
+import { bankClosed, marketClosed, still } from '../js/core/closed.js';
 import { comesUp, dailyDue, dailyList } from '../js/core/daily.js';
 import { t, done, eq, ok } from './lib.mjs';
 import * as D from '../js/core/dates.js';
+import { addDays, weekday } from '../js/core/dates.js';
 import * as M from '../js/core/money.js';
 import * as L from '../js/core/ledger.js';
 import * as B from '../js/core/budget.js';
@@ -352,5 +354,20 @@ await t('the email lists accounts under their headings, largest first, and every
   eq(r.where.map(x => x.name), ['Savings', 'Checking', 'Trips', 'Credit cards', 'Investments']); eq(g.Savings.rows.map(x => x.name), ['Big', 'Small']); eq(g['Credit cards'].rows.map(x => x.cents), [8000, 3000]); eq([g['Credit cards'].total, g.Trips.total, r.empty], [11000, 50000, 1]);
   eq(g.Investments.rows.length, 9); eq(g.Investments.rows[8], { name: '3 smaller ones', cents: 600, note: '' }); eq(g.Investments.total, 6600);
   const m = renderEmail(r); ok(m.text.includes('Savings: $9,001.20\n  Big: $9,000.00\n  Small: $1.20') && m.text.includes('1 account at zero left out.') && m.html.indexOf('>Big<') < m.html.indexOf('>Small<'));
+});
+await t('bank and market holidays match the published calendars', () => {
+  const week = (f, y) => { const out = []; for (let d = `${y}-01-01`; d < `${y + 1}`; d = addDays(d, 1)) if (!/^S/.test(weekday(d)) && f(d)) out.push(d.slice(5)); return out.join(' '); };
+  // Federal Reserve, 2026 to 2030.
+  eq([2026, 2027, 2028, 2029, 2030].map(y => week(bankClosed, y)), ['01-01 01-19 02-16 05-25 06-19 09-07 10-12 11-11 11-26 12-25', '01-01 01-18 02-15 05-31 07-05 09-06 10-11 11-11 11-25', '01-17 02-21 05-29 06-19 07-04 09-04 10-09 11-23 12-25', '01-01 01-15 02-19 05-28 06-19 07-04 09-03 10-08 11-12 11-22 12-25', '01-01 01-21 02-18 05-27 06-19 07-04 09-02 10-14 11-11 11-28 12-25']);
+  // New York Stock Exchange, 2027 to 2029.
+  eq([2027, 2028, 2029].map(y => week(marketClosed, y)), ['01-01 01-18 02-15 03-26 05-31 06-18 07-05 09-06 11-25 12-24', '01-17 02-21 04-14 05-29 06-19 07-04 09-04 11-23 12-25', '01-01 01-15 02-19 03-30 05-28 06-19 07-04 09-03 11-22 12-25']);
+});
+await t('an account rests while its bank or market is closed, and one that was missed keeps asking', () => {
+  // Friday January 1, 2027 is a holiday, then a weekend.
+  const at = (kind, last) => ['2027-01-01', '2027-01-02', '2027-01-03', '2027-01-04', '2027-01-05'].map(d => (still(kind, last, d) ? '-' : '+')).join('');
+  eq([at('checking', '2026-12-31'), at('checking', '2027-01-01'), at('investment', '2027-01-01'), at('card', '2027-01-01'), at('loan', '2027-01-01'), at('checking', '')], ['+++++', '+---+', '+---+', '+++++', '+++++', '+++++']);
+  eq([still('investment', '2027-03-26', '2027-03-27'), still('savings', '2027-03-26', '2027-03-27'), still('health', '2027-03-26', '2027-03-27'), still('checking', '2027-10-11', '2027-10-12'), still('retirement', '2027-10-11', '2027-10-12')], [true, false, false, true, false]);
+  const h = o => household([{ id: 'set', t: 'set', timezone: 'America/Chicago', ...o }, { id: 'a', t: 'acct', name: 'A', kind: 'checking', live: true, asked: '2027-01-02' }, { id: 'b', t: 'acct', name: 'B', kind: 'investment' }, { id: 'y', t: 'bal', acct: 'b', date: '2027-01-02', cents: 1 }]), due = o => dailyDue(h(o), balances(h(o)), '2027-01-03');
+  eq([due({}), due({ closures: false })], [false, true]); eq(dailyList(h({}), balances(h({})), '2027-01-02').map(x => [x.due, x.closed]), [[true, false], [true, false]]);
 });
 done('core');

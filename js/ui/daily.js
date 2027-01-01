@@ -88,7 +88,7 @@ function draw() {
   const s = state(), got = files.sorted(s), H = db.h, at = document.activeElement && document.activeElement.getAttribute('aria-label'), inputs = [];
   open.last.hidden = !!s.arrange; if (s.arrange) { arranger(s); return; }
   // What is not up today still shows once something came for it.
-  const every = list(), all = every.filter(x => x.due || s.from[x.acct.id] || s.typed[x.acct.id] || s.parts.some(p => p.acct === x.acct.id)), later = every.length - all.length;
+  const every = list(), all = every.filter(x => x.due || s.from[x.acct.id] || s.typed[x.acct.id] || s.parts.some(p => p.acct === x.acct.id)), later = every.filter(x => !all.includes(x)), resting = later.filter(x => x.closed).length;
   // A file with nothing to ask sits in its account's own row. The rest wait at the top.
   const quiet = p => all.some(x => x.file && x.acct.id === p.acct) && files.calm(got.all.get(p), p), loud = s.parts.filter(p => !quiet(p));
   const look = p => { s.at = s.parts.indexOf(p); away(s); }, drop = p => { s.parts = s.parts.filter(x => x !== p); draw(); };
@@ -114,7 +114,7 @@ function draw() {
       field({ k: 'fig', label: 'Which account is this?', type: 'select', options: [['', 'Choose an account'], ...hand], props: { 'aria-label': `Account for ${f.name}` } }, '', el => { if (el.value) setFig(f, el.value); }).wrap, h('div', { class: 'acts' }, linkBtn('Leave it out', () => noFig(f), { 'aria-label': `Leave out ${f.name}` }))))),
     loud.length > 0 && h('ul', { class: 'rows dropped' }, loud.map(p => files.fileLine(got.all, p, { redraw: draw, look: () => look(p), drop: () => drop(p) }))),
     h('section', null, h('div', { class: 'title' }, h('h3', { style: 'flex:1' }, 'Accounts'), linkBtn('Arrange or hide', () => { s.arrange = { ids: every.map(x => x.acct.id), every: Object.fromEntries(every.map(x => [x.acct.id, x.every])) }; draw(); open.box.scrollTop = 0; })),
-      all.length ? h('ul', { class: 'rows' }, all.map(x => (x.file ? file(x) : type(x)))) : h('p', { class: 'soft' }, 'Nothing is up today.'), later > 0 && h('p', { class: 'soft gap' }, `${count(later, 'account')} not up today.`))].filter(Boolean));
+      all.length ? h('ul', { class: 'rows' }, all.map(x => (x.file ? file(x) : type(x)))) : h('p', { class: 'soft' }, 'Nothing is up today.'), resting > 0 && h('p', { class: 'soft gap' }, `${count(resting, 'account')} up to date. Banks or markets have been closed since the last update. You can still drop a file.`), later.length > resting && h('p', { class: 'soft gap' }, `${count(later.length - resting, 'account')} not up today.`))].filter(Boolean));
   const back = at && [...open.body.querySelectorAll('[aria-label]')].find(x => x.getAttribute('aria-label') === at); if (back && document.activeElement !== back) back.focus({ preventScroll: true });
 }
 // Said before anything leaves the device, unless the person has said to stop asking on this one.
@@ -151,9 +151,9 @@ async function finish(err) {
   if (s.figs.length) { fail(`${s.figs[0].name} still needs an answer. Say which account it is for, or leave it out.`); return; }
   const had = (id, day) => H.bals.find(b => b.acct === id && b.date === day);
   const saves = typed.map(id => { const cents = toCents(s.typed[id]), date = s.from[id] ? s.from[id].date : d, b = had(id, date); return b ? { id: b.id, set: { cents, seen: null, asked: null } } : add('bal', { acct: id, date, cents }); });
-  // An account asked for less often counts from today, and a picture's account is found by itself next time.
+  // Each one dealt with counts from today, even when its file held nothing new, and a picture's account is found by itself next time.
   const about = {}, note = (id, set) => { about[id] = { ...about[id], ...set }; };
-  list().forEach(x => { const id = x.acct.id; if (x.every !== 'day' && (s.skip[id] || typed.includes(id) || s.parts.some(p => p.acct === id))) note(id, { asked: d }); });
+  list().forEach(x => { const id = x.acct.id; if (s.skip[id] || typed.includes(id) || s.parts.some(p => p.acct === id)) note(id, { asked: d }); });
   [...typed.filter(id => s.from[id]).map(id => [id, s.from[id].aka]), ...s.parts.map(p => [p.acct, p.aka])].forEach(([id, aka]) => { const own = (about[id] || {}).aka || H.acct[id].aka || []; if (aka && !own.includes(aka)) note(id, { aka: [...own, aka] }); });
   const changes = [...got.changes(), ...saves, ...Object.keys(about).map(id => ({ id, set: about[id] })), { id: 'set', set: { dailyDone: d } }], left = got.left;
   st = null; shut();
