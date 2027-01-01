@@ -23,3 +23,7 @@ export function household(records) {
 export const planOf = h => ({ fullMonth: h.set.fullMonth, versions: h.plans });
 export const catName = (h, id) => (h.cat[id] ? h.cat[id].name : 'Needs a category');
 export const acctName = (h, id) => (h.acct[id] ? h.acct[id].name : 'Unknown account');
+
+// The heading an account sits under, here and in the email: its own, or the one for its type.
+export const PLURAL = { checking: 'Checking', savings: 'Savings', cash: 'Cash', card: 'Credit cards', loan: 'Loans and mortgages', investment: 'Investments', retirement: 'Retirement', health: 'Health accounts', property: 'Property', vehicle: 'Vehicles', other: 'Other' };
+export const headingOf = a => a.group || PLURAL[a.kind] || 'Other';

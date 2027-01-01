@@ -36,7 +36,7 @@ export function factsText(h, r, today, tasks = { open: [], done: [] }) {
     r.asOf.behind ? `NEWEST TRANSACTION: ${r.asOf.txns}. Later spending has not been imported yet, so the month looks better than it is. Say so, and do not praise the pace.\n` : '',
     part('GROUPS OVER PLAN THIS MONTH', r.over.length ? r.over.map(g => `${g.name}: spent ${usd(g.spent)}, planned ${usd(g.budget)}; year ${usd(g.ySpent)} of ${usd(g.yBudget)}`) : ['None']),
     `28-DAY AVERAGE OF THE LOWEST CHECKING BALANCE EACH DAY: ${usd(r.checking.avg)}\n`,
-    part('BALANCES', r.balances.map(b => `${b.name} | ${usd(b.cents)}`).concat(`Net worth | ${usd(r.net.now)}`)),
+    part('BALANCES', r.where.flatMap(g => [`${g.name} | ${usd(g.total)} in all`, ...g.rows.map(b => `  ${b.name} | ${usd(b.cents)}`)]).concat(`Quick cash | ${usd(r.quick)}`, `Net worth | ${usd(r.net.now)}`)),
     part('INTEREST RATES (account | balance | yearly rate | what it comes to)', rt.earn.map(x => rate(x, 'earns')).concat(rt.cost.map(x => rate(x, 'costs')), (rt.earn.length || rt.cost.length) && rt.missing.length ? ['Rate not entered: ' + rt.missing.map(x => x.name).join(', ')] : [])),
     part('MONTH TO DATE (category | spent | budget)', table('month')),
     part('YEAR TO DATE (category | spent | budget)', table('year')),

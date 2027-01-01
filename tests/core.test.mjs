@@ -21,6 +21,7 @@ import { findSubs } from '../js/core/subs.js';
 import { nudge, place, settle } from '../js/ui/cards.js';
 import { contrast, palette } from '../js/ui/theme.js';
 import { balances } from '../js/core/balances.js';
+import { renderEmail } from '../js/core/email.js';
 import { buildReport } from '../js/core/report.js';
 import { factsText, nextTry } from '../js/core/facts.js';
 
@@ -344,5 +345,12 @@ await t('an account comes up as often as it is set to, in the household\'s own o
   eq([comesUp('week', '2026-12-28'), comesUp('two', '2026-12-28'), comesUp('month', '2026-01-31'), comesUp('quarter', '2026-11-30'), comesUp('month', '2026-12-15')], ['2027-01-04', '2027-01-11', '2026-02-28', '2027-02-28', '2027-01-15']);
   const at = (every, last, asked, today) => { const h = household([{ id: 'set', t: 'set', dailyOrder: ['z', 'b'] }, { id: 'a', t: 'acct', name: 'A', live: true, order: 0 }, { id: 'b', t: 'acct', name: 'B', every, asked, order: 1 }, { id: 'z', t: 'acct', name: 'Z', every: 'never', order: 2 }, { id: 'y', t: 'bal', acct: 'b', date: last, cents: 1 }]); return dailyList(h, balances(h), today).map(x => x.acct.id + (x.due ? '+' : '-')).join(' '); };
   eq(at('week', '2026-12-20', undefined, '2026-12-26'), 'z- b- a+'); eq(at('week', '2026-12-20', undefined, '2026-12-27'), 'z- b+ a+'); eq(at('month', '2026-11-01', '2026-12-20', '2026-12-30'), 'z- b- a+', 'skipped this time'); eq(at('month', '2026-11-01', null, '2026-12-30'), 'z- b+ a+');
+});
+await t('the email lists accounts under their headings, largest first, and every list adds up', () => {
+  let at = 0; const D = '2026-12-31', A = (id, kind, cents, more) => [rec('acct', { id, name: id, kind, order: at++, ...more }), ...(cents === null ? [] : [rec('bal', { acct: id, date: D, cents })])];
+  const h = household([...A('Small', 'savings', 120, { quick: true }), ...A('Main', 'checking', 50000, { quick: true, live: true }), ...A('Big', 'savings', 900000), ...A('Trip', 'savings', 70000, { quick: true, group: 'Trips' }), ...A('Trip card', 'card', 20000, { owed: true, group: 'Trips' }), ...A('Nil', 'savings', 0), ...A('New', 'savings', null), ...A('Gold', 'card', 3000, { owed: true }), ...A('Blue', 'card', 8000, { owed: true }), ...Array.from({ length: 11 }, (_, i) => A('I' + i, 'investment', 100 * (i + 1))).flat()]), r = buildReport(h, D, { url: 'x' }), g = Object.fromEntries(r.where.map(x => [x.name, x]));
+  eq(r.where.map(x => x.name), ['Savings', 'Checking', 'Trips', 'Credit cards', 'Investments']); eq(g.Savings.rows.map(x => x.name), ['Big', 'Small']); eq(g['Credit cards'].rows.map(x => x.cents), [8000, 3000]); eq([g['Credit cards'].total, g.Trips.total, r.empty], [11000, 50000, 1]);
+  eq(g.Investments.rows.length, 9); eq(g.Investments.rows[8], { name: '3 smaller ones', cents: 600, note: '' }); eq(g.Investments.total, 6600);
+  const m = renderEmail(r); ok(m.text.includes('Savings: $9,001.20\n  Big: $9,000.00\n  Small: $1.20') && m.text.includes('1 account at zero left out.') && m.html.indexOf('>Big<') < m.html.indexOf('>Small<'));
 });
 done('core');

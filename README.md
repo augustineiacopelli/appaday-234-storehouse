@@ -204,6 +204,8 @@ A small script in your own Google account sends the report each morning, even if
 4. **Connect.** Paste the link and the passphrase into Storehouse. The first backup is saved right away.
 5. **For the AI summary**, open the script's Project settings and add a script property named `ANTHROPIC_API_KEY`.
 
+**Where the money is.** The email lists accounts under the same headings as your Accounts page, largest first under each. A long list ends with the smaller ones added together, and accounts at zero are left out. To move an account, change its heading on the Accounts page.
+
 **Quarter and year reports.** When a quarter or a year is over, a second email says how it went: what came in, what was spent against the plan, what changed most, the largest one-time purchases and net worth. It waits until your imports reach past the last day, ten days at most. In January you get two, one for the 4th quarter and one for the year. Each goes out once. Turn it off under **Settings, Morning email**, or open any quarter or year yourself under **Reports**.
 
 **It starts in trial.** Until you choose **Switch to daily email for everyone**, the report goes only to the Google account that owns the script, whoever is listed.

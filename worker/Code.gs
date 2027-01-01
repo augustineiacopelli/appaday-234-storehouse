@@ -29,7 +29,11 @@ function household(records) {
 const planOf = h => ({ fullMonth: h.set.fullMonth, versions: h.plans });
 const catName = (h, id) => (h.cat[id] ? h.cat[id].name : 'Needs a category');
 const acctName = (h, id) => (h.acct[id] ? h.acct[id].name : 'Unknown account');
-return { TYPES, DEFAULTS, household, planOf, catName, acctName };
+
+// The heading an account sits under, here and in the email: its own, or the one for its type.
+const PLURAL = { checking: 'Checking', savings: 'Savings', cash: 'Cash', card: 'Credit cards', loan: 'Loans and mortgages', investment: 'Investments', retirement: 'Retirement', health: 'Health accounts', property: 'Property', vehicle: 'Vehicles', other: 'Other' };
+const headingOf = a => a.group || PLURAL[a.kind] || 'Other';
+return { TYPES, DEFAULTS, household, planOf, catName, acctName, PLURAL, headingOf };
 })();
 
 // js/core/dates.js
@@ -845,7 +849,7 @@ return { PER_YEAR, payee, subId, findSubs };
 core.report = (function () {
   const { addDays, addMonths, dayNum, fullDate, monthEnd, shortDate, weekday } = core.dates;
   const { usd } = core.money;
-  const { acctName, catName } = core.household;
+  const { acctName, catName, headingOf } = core.household;
   const { isSplit, partsOf } = core.ledger;
   const { budgetTable } = core.budget;
   const { balances, mainAcct, netSeries } = core.balances;
@@ -859,6 +863,9 @@ const catLabel = (h, t) => (isSplit(t) ? 'Split: ' : '') + [...new Set(partsOf(t
 
 // Days since the newest transaction, once it is long enough to throw the month off. A long weekend is not.
 const late = days => (days >= 5 ? days : 0);
+
+// The most accounts listed under one heading.
+const MOST = 8;
 
 // Checking over the next days: { rows, low, start, daily } or null when there is no checking account.
 function cashAhead(h, bal, today, days) {
@@ -875,8 +882,14 @@ function buildReport(h, today, opts = {}) {
   const ahead = cashAhead(h, bal, today, 14), list = review(h, today), over = month.groups.filter(g => g.spent - g.budget >= 50);
   const bills = h.bills.flatMap(b => occurrences(b, today, addDays(today, 7)).map(d => ({ d, name: b.name, amt: b.amt }))).sort((a, b) => (a.d < b.d ? -1 : 1)).slice(0, 12);
   const value = a => bal.on(a.id, today), open = h.accts.filter(a => !a.closed && value(a) !== null);
-  const rest = open.filter(a => !a.quick), shown = rest.slice().sort((a, b) => Math.abs(value(b)) - Math.abs(value(a))).slice(0, 20);
-  const line = a => { const e = bal.basis(a.id, today); return { name: a.name + (a.owed ? ', owed' : ''), cents: value(a), note: a.live ? 'Moves with imports' : `As of ${shortDate(e.date)}` }; };
+  // The same headings as the Accounts page, in the same order, with the largest first under each. A list past the limit keeps
+  // the smaller ones in one line, so every list still adds up to its total. Empty accounts are only counted.
+  const kinds = {}, line = a => ({ name: a.name + (a.owed ? ', owed' : ''), cents: value(a), note: a.live ? '' : `As of ${shortDate(bal.basis(a.id, today).date)}` });
+  open.filter(a => value(a)).forEach(a => { const k = headingOf(a); (kinds[k] = kinds[k] || []).push(a); });
+  const where = Object.keys(kinds).map(name => {
+    const list = kinds[name].sort((a, b) => value(b) - value(a)), allOwed = list.every(a => a.owed), sum = l => l.reduce((s, a) => s + value(a) * (a.owed && !allOwed ? -1 : 1), 0), few = list.length > MOST + 1 ? list.slice(0, MOST) : list, more = list.slice(few.length);
+    return { name, total: sum(list), rows: few.map(line).concat(more.length ? { name: `${more.length} smaller ones`, cents: sum(more), note: '' } : []) };
+  });
   const past = h.txns.filter(t => t.date >= addDays(today, -3) && t.date < today).reverse(), last = h.txns[h.txns.length - 1];
   const newest = h.bals.reduce((d, b) => (b.date > d ? b.date : d), '');
   const gap = month.spent - month.budget, subs = findSubs(h, today), fresh = addDays(today, -7);
@@ -896,7 +909,7 @@ function buildReport(h, today, opts = {}) {
     bills: bills.map(b => ({ date: `${weekday(b.d).slice(0, 3)}, ${shortDate(b.d)}`, name: b.name, amt: b.amt })),
     low: ahead && { bal: ahead.low.bal, date: shortDate(ahead.low.date), through: shortDate(addDays(today, 14)) },
     recent: past.map(t => ({ date: shortDate(t.date), desc: t.desc, amt: t.amt, cat: catLabel(h, t), acct: acctName(h, t.acct) })),
-    balances: open.filter(a => a.quick).map(line).concat({ name: 'Quick cash', cents: bal.quick(today), total: true }, shown.map(line)), moreBalances: rest.length - shown.length,
+    where, empty: open.filter(a => !value(a)).length,
     asOf: { txns: last ? fullDate(last.date) : 'no imports yet', balances: newest ? fullDate(newest) : 'no one yet', behind: last ? late(dayNum(today) - dayNum(last.date)) : 0 }
   };
 }
@@ -1022,6 +1035,7 @@ const F = "font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-seri
 const C = { ink: '#1d2a24', soft: '#5a6a62', line: '#dfe6e1', page: '#eef2ef', card: '#ffffff', deep: '#17593b', bar: '#289664', track: '#e3eae5', bad: '#b3261e', warn: '#8a5a00' };
 const p = (html, x = '') => `<div style="${F}font-size:15px;line-height:1.5;color:${C.ink};${x}">${html}</div>`;
 const row2 = (l, r, sub = '', x = '') => `<tr><td class="ln" style="${F}padding:10px 0;border-top:1px solid ${C.line};font-size:15px;line-height:1.35;color:${C.ink}">${l}${sub ? `<div class="sf" style="font-size:13px;color:${C.soft};padding-top:2px">${sub}</div>` : ''}</td><td class="ln" align="right" valign="top" style="${F}padding:10px 0 10px 12px;border-top:1px solid ${C.line};font-size:15px;color:${C.ink};white-space:nowrap;${x}">${r}</td></tr>`;
+const headRow = (l, r, sub = '') => `<tr><td class="tx" style="${F}padding:18px 0 8px;font-size:16px;line-height:1.35;font-weight:700;color:${C.ink}">${esc(l)}${sub ? `<div class="sf" style="font-size:13px;font-weight:400;color:${C.soft};padding-top:2px">${esc(sub)}</div>` : ''}</td><td class="tx" align="right" valign="top" style="${F}padding:18px 0 8px 12px;font-size:16px;line-height:1.35;font-weight:700;color:${C.ink};white-space:nowrap">${r}</td></tr>`;
 const table = rows => `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse">${rows}</table>`;
 const section = (title, body, note = '') => `<tr><td class="cd" style="background:${C.card};padding:22px 20px 18px;border-top:8px solid ${C.page}"><h2 class="tx" style="${F}margin:0 0 ${note ? 2 : 10}px;font-size:18px;line-height:1.3;font-weight:700;color:${C.ink}">${esc(title)}</h2>${note ? `<div class="sf" style="${F}font-size:13px;line-height:1.45;color:${C.soft};padding-bottom:10px">${note}</div>` : ''}${body}</td></tr>`;
 const button = (label, url) => `<table role="presentation" cellpadding="0" cellspacing="0" style="margin-top:14px"><tr><td style="background:${C.deep};border-radius:6px"><a href="${esc(url)}" style="${F}display:inline-block;padding:12px 18px;font-size:15px;font-weight:600;color:#ffffff;text-decoration:none">${esc(label)}</a></td></tr></table>`;
@@ -1061,7 +1075,8 @@ function renderEmail(r) {
     if (r.bills.length && r.low) add('Coming up', table(r.bills.map(b => row2(esc(b.name), usd(b.amt), esc(b.date))).join('')), r.bills.map(b => `${b.date}  ${b.name}  ${usd(b.amt)}`), `Checking should stay above ${usd(r.low.bal, true)} through ${r.low.through}, with the low on ${r.low.date}.`);
     if (r.subs && r.subs.news.length) add('Subscriptions to check', table(r.subs.news.map(x => row2(esc(x.name), '', esc(x.text))).join('')) + button('See subscriptions', r.url + '#/subs'), r.subs.news.map(x => `${x.name}: ${x.text}`));
     if (r.recent.length) add('Last three days', table(cap(r.recent, 40, x => row2(esc(x.desc), (x.amt > 0 ? '+' : '') + usd(x.amt), esc(`${x.date}, ${x.cat}`) + `<br>${esc(x.acct)}`), '')), r.recent.map(x => `${x.date}  ${x.desc}  ${usd(x.amt)}  ${x.cat}`), `${n(r.recent.length, 'transaction', 'transactions')}, not counting today.`);
-    add('Where the money is', table(r.balances.map(b => row2(b.total ? `<strong>${esc(b.name)}</strong>` : esc(b.name), usd(b.cents), b.note ? esc(b.note) : '', b.total ? 'font-weight:700' : '')).join('')), r.balances.map(b => `${b.name}: ${usd(b.cents)}`), r.moreBalances ? `Largest first. ${r.moreBalances} more in Storehouse.` : '');
+    if (r.where.length) add('Where the money is', r.where.map(g => table(headRow(g.name, g.rows.length > 1 ? usd(g.total) : '') + g.rows.map(b => row2(esc(b.name), usd(b.cents), esc(b.note))).join(''))).join('') + table(headRow('Quick cash', usd(r.quick), 'Accounts marked as easy to reach')),
+      r.where.flatMap(g => [g.rows.length > 1 ? `${g.name}: ${usd(g.total)}` : g.name, ...g.rows.map(b => `  ${b.name}: ${usd(b.cents)}`)]).concat(`Quick cash: ${usd(r.quick)}`), `Largest first under each heading.${r.empty ? ` ${n(r.empty, 'account', 'accounts')} at zero left out.` : ''}`);
     if (r.charts) r.charts.forEach(c => { s.push(section(c.title, `<img src="${esc(c.src)}" width="560" alt="${esc(c.alt)}" style="display:block;width:100%;max-width:560px;height:auto;border:0;border-radius:4px">`)); t.push(c.title.toUpperCase(), c.alt, ''); });
   }
   const behind = r.asOf.behind ? `The newest transaction is from ${r.asOf.txns}. Anything spent since then is not counted yet.` : '';
@@ -1172,7 +1187,7 @@ function factsText(h, r, today, tasks = { open: [], done: [] }) {
     r.asOf.behind ? `NEWEST TRANSACTION: ${r.asOf.txns}. Later spending has not been imported yet, so the month looks better than it is. Say so, and do not praise the pace.\n` : '',
     part('GROUPS OVER PLAN THIS MONTH', r.over.length ? r.over.map(g => `${g.name}: spent ${usd(g.spent)}, planned ${usd(g.budget)}; year ${usd(g.ySpent)} of ${usd(g.yBudget)}`) : ['None']),
     `28-DAY AVERAGE OF THE LOWEST CHECKING BALANCE EACH DAY: ${usd(r.checking.avg)}\n`,
-    part('BALANCES', r.balances.map(b => `${b.name} | ${usd(b.cents)}`).concat(`Net worth | ${usd(r.net.now)}`)),
+    part('BALANCES', r.where.flatMap(g => [`${g.name} | ${usd(g.total)} in all`, ...g.rows.map(b => `  ${b.name} | ${usd(b.cents)}`)]).concat(`Quick cash | ${usd(r.quick)}`, `Net worth | ${usd(r.net.now)}`)),
     part('INTEREST RATES (account | balance | yearly rate | what it comes to)', rt.earn.map(x => rate(x, 'earns')).concat(rt.cost.map(x => rate(x, 'costs')), (rt.earn.length || rt.cost.length) && rt.missing.length ? ['Rate not entered: ' + rt.missing.map(x => x.name).join(', ')] : [])),
     part('MONTH TO DATE (category | spent | budget)', table('month')),
     part('YEAR TO DATE (category | spent | budget)', table('year')),

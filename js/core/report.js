@@ -2,7 +2,7 @@
 // so they cannot disagree.
 import { addDays, addMonths, dayNum, fullDate, monthEnd, shortDate, weekday } from './dates.js';
 import { usd } from './money.js';
-import { acctName, catName } from './household.js';
+import { acctName, catName, headingOf } from './household.js';
 import { isSplit, partsOf } from './ledger.js';
 import { budgetTable } from './budget.js';
 import { balances, mainAcct, netSeries } from './balances.js';
@@ -14,6 +14,9 @@ export const catLabel = (h, t) => (isSplit(t) ? 'Split: ' : '') + [...new Set(pa
 
 // Days since the newest transaction, once it is long enough to throw the month off. A long weekend is not.
 const late = days => (days >= 5 ? days : 0);
+
+// The most accounts listed under one heading.
+const MOST = 8;
 
 // Checking over the next days: { rows, low, start, daily } or null when there is no checking account.
 export function cashAhead(h, bal, today, days) {
@@ -30,8 +33,14 @@ export function buildReport(h, today, opts = {}) {
   const ahead = cashAhead(h, bal, today, 14), list = review(h, today), over = month.groups.filter(g => g.spent - g.budget >= 50);
   const bills = h.bills.flatMap(b => occurrences(b, today, addDays(today, 7)).map(d => ({ d, name: b.name, amt: b.amt }))).sort((a, b) => (a.d < b.d ? -1 : 1)).slice(0, 12);
   const value = a => bal.on(a.id, today), open = h.accts.filter(a => !a.closed && value(a) !== null);
-  const rest = open.filter(a => !a.quick), shown = rest.slice().sort((a, b) => Math.abs(value(b)) - Math.abs(value(a))).slice(0, 20);
-  const line = a => { const e = bal.basis(a.id, today); return { name: a.name + (a.owed ? ', owed' : ''), cents: value(a), note: a.live ? 'Moves with imports' : `As of ${shortDate(e.date)}` }; };
+  // The same headings as the Accounts page, in the same order, with the largest first under each. A list past the limit keeps
+  // the smaller ones in one line, so every list still adds up to its total. Empty accounts are only counted.
+  const kinds = {}, line = a => ({ name: a.name + (a.owed ? ', owed' : ''), cents: value(a), note: a.live ? '' : `As of ${shortDate(bal.basis(a.id, today).date)}` });
+  open.filter(a => value(a)).forEach(a => { const k = headingOf(a); (kinds[k] = kinds[k] || []).push(a); });
+  const where = Object.keys(kinds).map(name => {
+    const list = kinds[name].sort((a, b) => value(b) - value(a)), allOwed = list.every(a => a.owed), sum = l => l.reduce((s, a) => s + value(a) * (a.owed && !allOwed ? -1 : 1), 0), few = list.length > MOST + 1 ? list.slice(0, MOST) : list, more = list.slice(few.length);
+    return { name, total: sum(list), rows: few.map(line).concat(more.length ? { name: `${more.length} smaller ones`, cents: sum(more), note: '' } : []) };
+  });
   const past = h.txns.filter(t => t.date >= addDays(today, -3) && t.date < today).reverse(), last = h.txns[h.txns.length - 1];
   const newest = h.bals.reduce((d, b) => (b.date > d ? b.date : d), '');
   const gap = month.spent - month.budget, subs = findSubs(h, today), fresh = addDays(today, -7);
@@ -51,7 +60,7 @@ export function buildReport(h, today, opts = {}) {
     bills: bills.map(b => ({ date: `${weekday(b.d).slice(0, 3)}, ${shortDate(b.d)}`, name: b.name, amt: b.amt })),
     low: ahead && { bal: ahead.low.bal, date: shortDate(ahead.low.date), through: shortDate(addDays(today, 14)) },
     recent: past.map(t => ({ date: shortDate(t.date), desc: t.desc, amt: t.amt, cat: catLabel(h, t), acct: acctName(h, t.acct) })),
-    balances: open.filter(a => a.quick).map(line).concat({ name: 'Quick cash', cents: bal.quick(today), total: true }, shown.map(line)), moreBalances: rest.length - shown.length,
+    where, empty: open.filter(a => !value(a)).length,
     asOf: { txns: last ? fullDate(last.date) : 'no imports yet', balances: newest ? fullDate(newest) : 'no one yet', behind: last ? late(dayNum(today) - dayNum(last.date)) : 0 }
   };
 }

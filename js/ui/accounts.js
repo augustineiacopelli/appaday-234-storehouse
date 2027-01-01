@@ -4,6 +4,7 @@ import { lineChart } from './charts.js';
 import { db, bal, today, view } from '../state.js';
 import { add } from '../data/db.js';
 import { KINDS, kindDefaults } from '../data/starter.js';
+import { headingOf, PLURAL } from '../core/household.js';
 import { change, toCents, usd } from '../core/money.js';
 import { addDays, fullDate, shortDate } from '../core/dates.js';
 import { canRate, rateText } from '../core/rates.js';
@@ -14,13 +15,12 @@ import { EVERY, rhythm } from '../core/daily.js';
 const pct = x => (x === null ? '' : `${Math.abs(x * 100).toFixed(1)}%`);
 // "Up $120 (1.4%)". For something owed, going up is said the same way; the word owed is beside it.
 export const moved = (now, was) => (was === null || now === was ? 'No change' : `${now > was ? 'Up' : 'Down'} ${usd(Math.abs(now - was), true)}${change(now, was) === null ? '' : ` (${pct(change(now, was))})`}`);
-const PLURAL = { checking: 'Checking', savings: 'Savings', cash: 'Cash', card: 'Credit cards', loan: 'Loans and mortgages', investment: 'Investments', retirement: 'Retirement', health: 'Health accounts', property: 'Property', vehicle: 'Vehicles', other: 'Other' };
 
 export function accounts() {
   const H = db.h, B = bal(), d = today(), since = view.since || addDays(d, -30), open = H.accts.filter(a => !a.closed || a.closed > d), closed = H.accts.filter(a => !open.includes(a)), range = view.range || 'year';
   if (!H.accts.length) return h('div', null, head('Accounts'), panel('Add your first account', 'Start with checking. Add savings, cards, loans and the house when you are ready; net worth counts everything you add.', h('div', { class: 'btns' }, btn('Add an account', () => editAcct(null), 'main'), go('Add several from a picture', '#/shots'))));
   const now = B.net(d), past = netSeries(H, B, since, d)[0], was = past && past.date < d ? past : null, groups = {};
-  open.forEach(a => { const g = a.group || PLURAL[a.kind] || 'Other'; (groups[g] = groups[g] || []).push(a); });
+  open.forEach(a => { const g = headingOf(a); (groups[g] = groups[g] || []).push(a); });
   const series = netSeries(H, B, range === 'all' ? '1990-01-01' : addDays(d, range === 'year' ? -365 : -90), d).map(p => ({ date: p.date, v: p.net })), year = range === 'all' ? series : null;
   const goals = (H.set.milestones || []).filter(m => now && m > now.net), trend = goals.length ? netSeries(H, B, addDays(d, -365), d) : [];
   return h('div', null, head('Accounts', go('Balances', '#/balances', 'main small'), btn('Add', () => editAcct(null), 'small', { 'aria-label': 'Add an account' }), go('From a picture', '#/shots', 'small')),
